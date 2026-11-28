@@ -1,0 +1,198 @@
+//! `otpauth://` URIs, the format services put in their two-factor QR codes:
+//! `otpauth://totp/Issuer:account?secret=BASE32&issuer=Issuer&algorithm=SHA1&digits=6&period=30`.
+//!
+//! The prototype supports what nearly every service issues (TOTP, SHA-1, 6 digits,
+//! 30 seconds) and names anything else it refuses.
+
+use std::fmt;
+
+use halite_auth::totp;
+
+/// Shortest secret accepted, in bytes (80 bits; some services still issue these).
+pub const MIN_SECRET_BYTES: usize = 10;
+
+/// An account read from an `otpauth://` URI.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OtpAuth {
+    /// Who issued it (the service), possibly empty.
+    pub issuer: String,
+    /// The account name at that service (an email address, a login…).
+    pub account: String,
+    /// The shared secret.
+    pub secret: Vec<u8>,
+}
+
+impl fmt::Debug for OtpAuth {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OtpAuth")
+            .field("issuer", &self.issuer)
+            .field("account", &self.account)
+            .field("secret", &"<redacted>")
+            .finish()
+    }
+}
+
+/// Why a URI was refused, in words a screen can show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ParseError {
+    /// Not an `otpauth://` URI at all.
+    NotOtpAuth,
+    /// HOTP (counter-based) codes.
+    Hotp,
+    /// A parameter value the prototype doesn't support yet (name, value).
+    Unsupported(&'static str, String),
+    /// The secret is missing, isn't base32, or is too short.
+    BadSecret,
+    /// Broken percent-encoding or an empty label.
+    Malformed,
+}
+
+impl fmt::Display for ParseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotOtpAuth => {
+                f.write_str("This isn't a two-factor setup code (it should start with otpauth://).")
+            }
+            Self::Hotp => f.write_str(
+                "Counter-based (HOTP) codes aren't supported; ask the service for a time-based (TOTP) code.",
+            ),
+            Self::Unsupported(name, value) => {
+                write!(f, "{name} {value} isn't supported yet (only SHA1, 6 digits, 30 seconds).")
+            }
+            Self::BadSecret => f.write_str("The secret key is missing or invalid."),
+            Self::Malformed => f.write_str("The setup code is malformed."),
+        }
+    }
+}
+
+impl std::error::Error for ParseError {}
+
+fn percent_decode(s: &str) -> Result<String, ParseError> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' => {
+                let hex = bytes.get(i + 1..i + 3).ok_or(ParseError::Malformed)?;
+                let hex = std::str::from_utf8(hex).map_err(|_| ParseError::Malformed)?;
+                out.push(u8::from_str_radix(hex, 16).map_err(|_| ParseError::Malformed)?);
+                i += 3;
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).map_err(|_| ParseError::Malformed)
+}
+
+/// Reads an `otpauth://` URI.
+///
+/// # Errors
+/// [`ParseError`] saying what's wrong or unsupported.
+pub fn parse(uri: &str) -> Result<OtpAuth, ParseError> {
+    let uri = uri.trim();
+    let rest = uri
+        .get(..10)
+        .filter(|s| s.eq_ignore_ascii_case("otpauth://"))
+        .map(|_| &uri[10..])
+        .ok_or(ParseError::NotOtpAuth)?;
+    let (kind, rest) = rest.split_once('/').ok_or(ParseError::Malformed)?;
+    if kind.eq_ignore_ascii_case("hotp") {
+        return Err(ParseError::Hotp);
+    }
+    if !kind.eq_ignore_ascii_case("totp") {
+        return Err(ParseError::NotOtpAuth);
+    }
+    let (label, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let label = percent_decode(label)?;
+    let (label_issuer, account) = match label.split_once(':') {
+        Some((i, a)) => (i.trim().to_owned(), a.trim().to_owned()),
+        None => (String::new(), label.trim().to_owned()),
+    };
+    let (mut secret, mut issuer) = (None, None);
+    for pair in query.split('&').filter(|p| !p.is_empty()) {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        let value = percent_decode(value)?;
+        match key.to_ascii_lowercase().as_str() {
+            "secret" => secret = Some(value),
+            "issuer" => issuer = Some(value.trim().to_owned()),
+            "algorithm" if !value.eq_ignore_ascii_case("SHA1") => {
+                return Err(ParseError::Unsupported("Algorithm", value));
+            }
+            "digits" if value != "6" => return Err(ParseError::Unsupported("Digits", value)),
+            "period" if value != "30" => return Err(ParseError::Unsupported("Period", value)),
+            _ => {}
+        }
+    }
+    let secret = secret
+        .and_then(|s| totp::base32_decode(&s))
+        .filter(|s| s.len() >= MIN_SECRET_BYTES)
+        .ok_or(ParseError::BadSecret)?;
+    if account.is_empty() {
+        return Err(ParseError::Malformed);
+    }
+    // The issuer parameter wins over the label prefix (Key URI Format).
+    let issuer = issuer.filter(|i| !i.is_empty()).unwrap_or(label_issuer);
+    Ok(OtpAuth { issuer, account, secret })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SECRET: &str = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+
+    #[test]
+    fn reads_the_common_forms() {
+        let a = parse(&format!("otpauth://totp/ACME%20Co:jane%40example.net?secret={SECRET}&issuer=ACME%20Co&algorithm=SHA1&digits=6&period=30")).unwrap();
+        assert_eq!(
+            (a.issuer.as_str(), a.account.as_str(), a.secret.len()),
+            ("ACME Co", "jane@example.net", 20)
+        );
+        let b = parse(&format!("OTPAUTH://TOTP/jane?secret={}", SECRET.to_lowercase())).unwrap();
+        assert_eq!((b.issuer.as_str(), b.account.as_str()), ("", "jane"));
+        let c = parse(&format!("otpauth://totp/Old:jane?secret={SECRET}&issuer=New")).unwrap();
+        assert_eq!(c.issuer, "New", "the issuer parameter wins");
+        let made = totp::otpauth_uri("Halite ID", "mario-f", &c.secret);
+        let d = parse(&made).unwrap();
+        assert_eq!(
+            (d.issuer.as_str(), d.account.as_str(), d.secret.clone()),
+            ("Halite ID", "mario-f", c.secret.clone()),
+            "halite-auth's own URIs round-trip"
+        );
+        assert!(!format!("{d:?}").contains(SECRET) && format!("{d:?}").contains("redacted"));
+    }
+
+    #[test]
+    fn refuses_what_it_cannot_use() {
+        assert_eq!(parse("https://example.net"), Err(ParseError::NotOtpAuth));
+        assert_eq!(parse(&format!("otpauth://hotp/x?secret={SECRET}&counter=1")), Err(ParseError::Hotp));
+        assert_eq!(
+            parse(&format!("otpauth://totp/x?secret={SECRET}&algorithm=SHA256")),
+            Err(ParseError::Unsupported("Algorithm", "SHA256".into()))
+        );
+        assert_eq!(
+            parse(&format!("otpauth://totp/x?secret={SECRET}&digits=8")),
+            Err(ParseError::Unsupported("Digits", "8".into()))
+        );
+        assert_eq!(
+            parse(&format!("otpauth://totp/x?secret={SECRET}&period=60")),
+            Err(ParseError::Unsupported("Period", "60".into()))
+        );
+        assert_eq!(parse("otpauth://totp/x?secret=NOT*BASE32"), Err(ParseError::BadSecret));
+        assert_eq!(parse("otpauth://totp/x?secret=JBSWY3DP"), Err(ParseError::BadSecret), "too short");
+        assert_eq!(parse("otpauth://totp/x"), Err(ParseError::BadSecret));
+        assert_eq!(parse(&format!("otpauth://totp/%E2%28?secret={SECRET}")), Err(ParseError::Malformed));
+        assert_eq!(parse(&format!("otpauth://totp/%4?secret={SECRET}")), Err(ParseError::Malformed));
+        assert_eq!(parse(&format!("otpauth://totp/Issuer:?secret={SECRET}")), Err(ParseError::Malformed));
+        assert_eq!(parse("otpauth://totp/é?secret=ÿ"), Err(ParseError::BadSecret), "non-ASCII doesn't panic");
+        assert_eq!(parse("otpauth:/"), Err(ParseError::NotOtpAuth));
+    }
+}

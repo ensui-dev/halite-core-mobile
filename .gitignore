@@ -1,0 +1,8 @@
+/target/
+/prototypes/*/target/
+/prototypes/*/gen/
+*.apk
+*.aab
+*.keystore
+*.jks
+local.properties

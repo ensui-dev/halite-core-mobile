@@ -1,0 +1,192 @@
+//! The authenticator's accounts and their current codes. In the prototypes the list
+//! lives in memory; M1 replaces that with the encrypted vault.
+
+use std::fmt;
+
+use halite_auth::totp;
+
+use crate::otpauth::{self, OtpAuth, ParseError};
+
+/// One account in the authenticator.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Account {
+    /// Stable ID within the list.
+    pub id: u64,
+    /// The service, possibly empty.
+    pub issuer: String,
+    /// The account name at that service.
+    pub account: String,
+    secret: Vec<u8>,
+}
+
+impl fmt::Debug for Account {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Account")
+            .field("id", &self.id)
+            .field("issuer", &self.issuer)
+            .field("account", &self.account)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A code as a screen shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Code {
+    /// Six digits with a space in the middle (`123 456`), easier to read and type.
+    pub display: String,
+    /// The six digits alone (what gets copied).
+    pub digits: String,
+    /// Seconds until the next code (1–30).
+    pub seconds_left: u64,
+}
+
+impl Account {
+    /// What to show as the title: the issuer, or the account when there's none.
+    #[must_use]
+    pub fn title(&self) -> &str {
+        if self.issuer.is_empty() { &self.account } else { &self.issuer }
+    }
+
+    /// The code at `unix_time`.
+    #[must_use]
+    pub fn code_at(&self, unix_time: u64) -> Code {
+        let digits = format!("{:06}", totp::code_at(&self.secret, unix_time / totp::STEP));
+        Code {
+            display: format!("{} {}", &digits[..3], &digits[3..]),
+            digits,
+            seconds_left: totp::STEP - unix_time % totp::STEP,
+        }
+    }
+}
+
+/// The accounts, in the order they were added.
+#[derive(Debug, Clone, Default)]
+pub struct Accounts {
+    items: Vec<Account>,
+    next_id: u64,
+}
+
+/// Why an account couldn't be added.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AddError {
+    /// The URI was refused.
+    Parse(ParseError),
+    /// The same issuer, account and secret are already in the list.
+    Duplicate,
+}
+
+impl fmt::Display for AddError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Parse(e) => e.fmt(f),
+            Self::Duplicate => f.write_str("This account is already in the list."),
+        }
+    }
+}
+
+impl std::error::Error for AddError {}
+
+impl Accounts {
+    /// The accounts.
+    #[must_use]
+    pub fn items(&self) -> &[Account] {
+        &self.items
+    }
+
+    /// Adds an account from an `otpauth://` URI; returns its ID.
+    ///
+    /// # Errors
+    /// [`AddError`] when the URI is refused or the account is already there.
+    pub fn add_uri(&mut self, uri: &str) -> Result<u64, AddError> {
+        self.add(otpauth::parse(uri).map_err(AddError::Parse)?)
+    }
+
+    /// Adds a parsed account; returns its ID.
+    ///
+    /// # Errors
+    /// [`AddError::Duplicate`] when it's already there.
+    pub fn add(&mut self, a: OtpAuth) -> Result<u64, AddError> {
+        if self.items.iter().any(|x| x.issuer == a.issuer && x.account == a.account && x.secret == a.secret) {
+            return Err(AddError::Duplicate);
+        }
+        self.next_id += 1;
+        self.items.push(Account { id: self.next_id, issuer: a.issuer, account: a.account, secret: a.secret });
+        Ok(self.next_id)
+    }
+
+    /// Removes an account; whether it was there.
+    pub fn remove(&mut self, id: u64) -> bool {
+        let before = self.items.len();
+        self.items.retain(|a| a.id != id);
+        self.items.len() != before
+    }
+
+    /// `count` made-up accounts with throwaway secrets, for screenshots and for measuring
+    /// how smoothly a long list scrolls. Never real secrets.
+    #[must_use]
+    pub fn demo(count: usize) -> Self {
+        const SERVICES: [&str; 8] =
+            ["Halite ID", "Forgejo", "GitHub", "Cloudflare", "OVH", "Hetzner", "Proton", "Bank"];
+        let mut list = Self::default();
+        for i in 0..count {
+            let mut secret = [0u8; 20];
+            for (j, b) in secret.iter_mut().enumerate() {
+                *b = u8::try_from((i * 31 + j * 7) % 251).unwrap_or(0);
+            }
+            let issuer = SERVICES[i % SERVICES.len()].to_owned();
+            let _ = list.add(OtpAuth {
+                issuer,
+                account: format!("user{i}@example.net"),
+                secret: secret.to_vec(),
+            });
+        }
+        list
+    }
+}
+
+/// Seconds since the Unix epoch, now.
+#[must_use]
+pub fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codes_match_rfc_6238_and_count_down() {
+        // RFC 6238 appendix B, SHA-1 secret "12345678901234567890", T = 59 → 94287082 (8 digits).
+        let mut list = Accounts::default();
+        let id = list
+            .add(OtpAuth {
+                issuer: "RFC".into(),
+                account: "test".into(),
+                secret: b"12345678901234567890".to_vec(),
+            })
+            .unwrap();
+        let a = &list.items()[0];
+        assert_eq!(a.id, id);
+        let c = a.code_at(59);
+        assert_eq!((c.digits.as_str(), c.display.as_str(), c.seconds_left), ("287082", "287 082", 1));
+        assert_eq!(a.code_at(60).seconds_left, 30);
+        assert_eq!(a.code_at(1_111_111_109).digits, "081804");
+    }
+
+    #[test]
+    fn adding_duplicates_and_removing() {
+        let mut list = Accounts::default();
+        let uri = "otpauth://totp/ACME:jane?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+        let id = list.add_uri(uri).unwrap();
+        assert_eq!(list.add_uri(uri), Err(AddError::Duplicate));
+        assert!(matches!(
+            list.add_uri("otpauth://hotp/x?secret=JBSWY3DPEHPK3PXP"),
+            Err(AddError::Parse(ParseError::Hotp))
+        ));
+        assert_eq!(list.items()[0].title(), "ACME");
+        assert!(!format!("{:?}", list.items()[0]).contains("secret:"), "Debug never shows the secret");
+        assert!(list.remove(id) && !list.remove(id));
+        assert_eq!(Accounts::demo(200).items().len(), 200);
+        assert_eq!(Accounts::demo(3).items()[1].title(), "Forgejo");
+    }
+}
