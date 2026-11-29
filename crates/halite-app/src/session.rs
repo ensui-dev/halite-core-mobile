@@ -11,7 +11,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use halite_app_core::vault::{self, Store};
-use halite_app_core::{Accounts, AddError, DataKey, EditError, VaultError};
+use halite_app_core::{Accounts, AddError, BackupError, DataKey, EditError, VaultError};
 use halite_app_platform::{AuthError, Availability, Platform, Prompt};
 
 /// Where the session is.
@@ -40,6 +40,8 @@ pub enum SessionError {
     Add(AddError),
     /// Renaming an account was refused.
     Edit(EditError),
+    /// Making or restoring a backup failed.
+    Backup(BackupError),
     /// The step needs an unlocked vault.
     NotUnlocked,
 }
@@ -53,6 +55,7 @@ impl fmt::Display for SessionError {
             Self::Platform(e) => write!(f, "Something went wrong on this device: {e}"),
             Self::Add(e) => e.fmt(f),
             Self::Edit(e) => e.fmt(f),
+            Self::Backup(e) => e.fmt(f),
             Self::NotUnlocked => f.write_str("Unlock the vault first."),
         }
     }
@@ -69,10 +72,25 @@ impl SessionError {
     }
 }
 
-/// What setup's prompt hands back: the new data key and its sealed form.
+/// What setup's prompt hands back: the new data key, its sealed form, and the accounts the
+/// new vault starts with (none, or a restored backup's).
 pub struct Created {
     key: DataKey,
     sealed: Vec<u8>,
+    accounts: Accounts,
+    restored: bool,
+}
+
+/// Whether the user should make a backup now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackupNeed {
+    /// Every account is in a backup (or there are none).
+    None,
+    /// There are accounts and no backup was ever made: required now (the owner's
+    /// decision, since new biometrics invalidate the vault key).
+    First,
+    /// Accounts changed since the last backup.
+    Stale,
 }
 
 struct Open {
@@ -125,6 +143,27 @@ impl Session {
         &self,
         done: impl FnOnce(Result<Created, SessionError>) + Send + 'static,
     ) -> Result<(), SessionError> {
+        self.begin_setup_with(Accounts::default(), false, done)
+    }
+
+    /// Like [`Session::begin_setup`], starting the new vault with restored accounts.
+    ///
+    /// # Errors
+    /// As [`Session::begin_setup`].
+    pub fn begin_restore(
+        &self,
+        accounts: Accounts,
+        done: impl FnOnce(Result<Created, SessionError>) + Send + 'static,
+    ) -> Result<(), SessionError> {
+        self.begin_setup_with(accounts, true, done)
+    }
+
+    fn begin_setup_with(
+        &self,
+        accounts: Accounts,
+        restored: bool,
+        done: impl FnOnce(Result<Created, SessionError>) + Send + 'static,
+    ) -> Result<(), SessionError> {
         match self.platform.availability().map_err(|e| SessionError::Platform(e.0))? {
             Availability::Ready => {}
             Availability::NoScreenLock => return Err(SessionError::NoScreenLock),
@@ -141,7 +180,11 @@ impl Session {
             &raw,
             SETUP_PROMPT,
             Box::new(move |sealed| {
-                done(sealed.map(|sealed| Created { key, sealed }).map_err(SessionError::Auth));
+                done(
+                    sealed
+                        .map(|sealed| Created { key, sealed, accounts, restored })
+                        .map_err(SessionError::Auth),
+                );
             }),
         );
         Ok(())
@@ -152,11 +195,42 @@ impl Session {
     /// # Errors
     /// Writing the files failed.
     pub fn finish_setup(&mut self, created: Created) -> Result<(), SessionError> {
-        let accounts = Accounts::default();
-        let file = vault::seal(&created.key, &accounts).map_err(SessionError::Vault)?;
+        let file = vault::seal(&created.key, &created.accounts).map_err(SessionError::Vault)?;
         self.store.save(Some(&created.sealed), &file).map_err(SessionError::Vault)?;
-        self.open = Some(Open { key: created.key, accounts });
+        if created.restored {
+            // Everything came from a backup: it's already backed up.
+            self.store.set_backup_pending(false).map_err(SessionError::Vault)?;
+        }
+        self.open = Some(Open { key: created.key, accounts: created.accounts });
         Ok(())
+    }
+
+    /// Whether a backup is due (see [`BackupNeed`]).
+    #[must_use]
+    pub fn backup_need(&self) -> BackupNeed {
+        let has_accounts = self.accounts().is_some_and(|a| !a.items().is_empty());
+        match (has_accounts && self.store.backup_pending(), self.store.backup_made()) {
+            (false, _) => BackupNeed::None,
+            (true, false) => BackupNeed::First,
+            (true, true) => BackupNeed::Stale,
+        }
+    }
+
+    /// A copy of the accounts for a backup (encrypting it takes about a second, so the
+    /// caller does that off the event loop with [`halite_app_core::backup::create`]).
+    ///
+    /// # Errors
+    /// [`SessionError::NotUnlocked`].
+    pub fn accounts_for_backup(&self) -> Result<Accounts, SessionError> {
+        self.accounts().cloned().ok_or(SessionError::NotUnlocked)
+    }
+
+    /// Records that a backup with every current account was saved.
+    ///
+    /// # Errors
+    /// Writing the marker failed.
+    pub fn backup_done(&self) -> Result<(), SessionError> {
+        self.store.set_backup_pending(false).map_err(SessionError::Vault)
     }
 
     /// Unlock, step 1: asks the platform to open the sealed key (the prompt appears).
@@ -218,6 +292,7 @@ impl Session {
         let file = vault::seal(&open.key, &next).map_err(SessionError::Vault)?;
         self.store.save(None, &file).map_err(SessionError::Vault)?;
         open.accounts = next;
+        self.store.set_backup_pending(true).map_err(SessionError::Vault)?;
         Ok(out)
     }
 
@@ -325,6 +400,34 @@ mod tests {
         let items = again.accounts().unwrap().items();
         assert_eq!(items.len(), 1);
         assert_eq!((items[0].issuer.as_str(), items[0].account.as_str()), ("ACME Corp", "jane@acme"));
+    }
+
+    #[test]
+    fn backups_are_tracked_and_restore_into_a_new_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let platform = Arc::new(Platform::desktop());
+        let mut s = session(dir.path(), platform.clone());
+        let created = wait(|d| s.begin_setup(d).unwrap()).unwrap();
+        s.finish_setup(created).unwrap();
+        assert_eq!(s.backup_need(), BackupNeed::None, "an empty vault needs no backup");
+        s.add_uri(URI).unwrap();
+        assert_eq!(s.backup_need(), BackupNeed::First, "the first account requires a backup");
+        let file =
+            halite_app_core::backup::create(&s.accounts_for_backup().unwrap(), "correct horse battery")
+                .unwrap();
+        s.backup_done().unwrap();
+        assert_eq!(s.backup_need(), BackupNeed::None);
+        s.add_uri("otpauth://totp/Forgejo:jane?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ").unwrap();
+        assert_eq!(s.backup_need(), BackupNeed::Stale, "changes after a backup make it stale");
+
+        // The key is lost: start over and restore the backup into a new vault.
+        platform.delete_key().unwrap();
+        s.start_over().unwrap();
+        let restored = halite_app_core::backup::restore(&file, "correct horse battery").unwrap();
+        let created = wait(|d| s.begin_restore(restored, d).unwrap()).unwrap();
+        s.finish_setup(created).unwrap();
+        assert_eq!(s.accounts().unwrap().items().len(), 1, "the backup had one account");
+        assert_eq!(s.backup_need(), BackupNeed::None, "restored accounts count as backed up");
     }
 
     #[test]

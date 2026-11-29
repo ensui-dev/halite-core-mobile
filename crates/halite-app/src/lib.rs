@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use halite_app_core::vault::Store;
 use halite_app_core::{Accounts, DataKey, unix_now};
 use halite_app_platform::Platform;
-use session::{Created, Phase, Session, SessionError};
+use session::{BackupNeed, Created, Phase, Session, SessionError};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 /// Code Slint generates from `ui/app.slint` (not ours to lint).
@@ -38,6 +38,8 @@ const PAGE_SETUP: i32 = 3;
 const PAGE_LOCKED: i32 = 4;
 const PAGE_KEY_LOST: i32 = 5;
 const PAGE_EDIT: i32 = 6;
+const PAGE_BACKUP: i32 = 7;
+const PAGE_RESTORE: i32 = 8;
 
 /// The app's lifecycle as the platform reports it: when it left the screen.
 #[derive(Debug, Default)]
@@ -64,6 +66,17 @@ impl Lifecycle {
 enum Outcome {
     Created(Result<Created, SessionError>),
     Opened(Result<DataKey, SessionError>),
+    /// A backup was encrypted (off the event loop); `share` says where it goes next.
+    Encrypted {
+        file: Result<Vec<u8>, SessionError>,
+        share: bool,
+    },
+    /// The file picker saved the backup (or not).
+    Saved(Result<(), SessionError>),
+    /// The file picker returned a file to restore.
+    Picked(Result<Vec<u8>, SessionError>),
+    /// A backup was decrypted (off the event loop).
+    Decrypted(Result<Accounts, SessionError>),
 }
 
 type Mailbox = Arc<Mutex<Option<Outcome>>>;
@@ -90,6 +103,8 @@ struct Ui {
     query: String,
     /// The account open in the editor.
     editing: Option<u64>,
+    /// The backup file chosen on the restore page.
+    restore_file: Option<Vec<u8>>,
 }
 
 impl Ui {
@@ -181,6 +196,7 @@ pub fn run_with(
         step: 0,
         query: String::new(),
         editing: None,
+        restore_file: None,
     }));
     app.set_demo(START_WITH_DEMO);
     let rows = Rc::new(VecModel::<CodeRow>::default());
@@ -245,14 +261,20 @@ pub fn run_with(
     // A prompt's answer arrives through the mailbox; this finishes the step on the loop.
     let mailbox: Mailbox = Arc::default();
     {
-        let (weak, state, show_phase, mailbox) =
-            (app.as_weak(), state.clone(), show_phase.clone(), mailbox.clone());
+        let (weak, state, show_phase, mailbox, platform) =
+            (app.as_weak(), state.clone(), show_phase.clone(), mailbox.clone(), platform.clone());
         app.on_prompt_done(move || {
             let Some(app) = weak.upgrade() else { return };
             let Some(outcome) = mailbox.lock().ok().and_then(|mut m| m.take()) else { return };
             let result = match outcome {
                 Outcome::Created(c) => c.and_then(|c| state.borrow_mut().session.finish_setup(c)),
                 Outcome::Opened(k) => k.and_then(|k| state.borrow_mut().session.finish_unlock(k)),
+                Outcome::Encrypted { file, share } => {
+                    return backup_encrypted(&app, &platform, &mailbox, file, share, &state);
+                }
+                Outcome::Saved(r) => return backup_saved(&app, r, &state),
+                Outcome::Picked(f) => return restore_picked(&app, f, &state),
+                Outcome::Decrypted(a) => return restore_decrypted(&app, a, &state, &mailbox),
             };
             finish(&app, result, &show_phase);
         });
@@ -362,9 +384,16 @@ pub fn run_with(
                     app.set_demo(false);
                     app.set_add_error(SharedString::new());
                     app.set_add_text(SharedString::new());
-                    app.set_page(PAGE_CODES);
                     refresh(true);
-                    show_toast(&app, "Account added");
+                    if state.borrow().session.backup_need() == BackupNeed::First {
+                        // The first account: a backup is required now (the owner's decision).
+                        app.set_backup_required(true);
+                        app.set_backup_error(SharedString::new());
+                        app.set_page(PAGE_BACKUP);
+                    } else {
+                        app.set_page(PAGE_CODES);
+                        show_toast(&app, "Account added");
+                    }
                 }
                 Err(e) => app.set_add_error(e.to_string().into()),
             }
@@ -476,12 +505,77 @@ pub fn run_with(
             }
         });
     }
+
     {
         let weak = app.as_weak();
-        app.on_restore(move || {
-            if let Some(app) = weak.upgrade() {
-                show_toast(&app, "Restoring a backup comes with backups (M1-S7)");
+        app.on_open_backup(move || {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_backup_required(false);
+            app.set_backup_error(SharedString::new());
+            app.set_page(PAGE_BACKUP);
+        });
+    }
+    for share in [false, true] {
+        let (weak, state, mailbox) = (app.as_weak(), state.clone(), mailbox.clone());
+        let handler = move || {
+            let Some(app) = weak.upgrade() else { return };
+            let (pass, again) = (app.get_backup_pass().to_string(), app.get_backup_pass2().to_string());
+            if pass != again {
+                return app.set_backup_error("The two passphrases don't match.".into());
             }
+            let accounts = match state.borrow().session.accounts_for_backup() {
+                Ok(a) => a,
+                Err(e) => return app.set_backup_error(e.to_string().into()),
+            };
+            app.set_busy(true);
+            app.set_backup_error(SharedString::new());
+            // Argon2id takes about a second: off the event loop.
+            let (weak2, mailbox2) = (weak.clone(), mailbox.clone());
+            std::thread::spawn(move || {
+                let file = halite_app_core::backup::create(&accounts, &pass).map_err(SessionError::Backup);
+                deliver(&mailbox2, &weak2, Outcome::Encrypted { file, share });
+            });
+        };
+        if share {
+            app.on_backup_share(handler);
+        } else {
+            app.on_backup_save(handler);
+        }
+    }
+    {
+        let (weak, state) = (app.as_weak(), state.clone());
+        app.on_open_restore(move || {
+            let Some(app) = weak.upgrade() else { return };
+            state.borrow_mut().restore_file = None;
+            app.set_restore_file_chosen(false);
+            app.set_restore_error(SharedString::new());
+            app.set_page(PAGE_RESTORE);
+        });
+    }
+    {
+        let (weak, platform, mailbox) = (app.as_weak(), platform.clone(), mailbox.clone());
+        app.on_choose_restore_file(move || {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_restore_error(SharedString::new());
+            let (weak2, mailbox2) = (weak.clone(), mailbox.clone());
+            platform.open_document(Box::new(move |file| {
+                deliver(&mailbox2, &weak2, Outcome::Picked(file.map_err(SessionError::Auth)));
+            }));
+        });
+    }
+    {
+        let (weak, state, mailbox) = (app.as_weak(), state.clone(), mailbox.clone());
+        app.on_restore_now(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let Some(file) = state.borrow().restore_file.clone() else { return };
+            let pass = app.get_restore_pass().to_string();
+            app.set_busy(true);
+            app.set_restore_error(SharedString::new());
+            let (weak2, mailbox2) = (weak.clone(), mailbox.clone());
+            std::thread::spawn(move || {
+                let accounts = halite_app_core::backup::restore(&file, &pass).map_err(SessionError::Backup);
+                deliver(&mailbox2, &weak2, Outcome::Decrypted(accounts));
+            });
         });
     }
 
@@ -504,6 +598,125 @@ fn finish(app: &AppWindow, result: Result<(), SessionError>, show_phase: &Rc<imp
             app.set_page(PAGE_KEY_LOST);
         }
         Err(e) => app.set_status(e.to_string().into()),
+    }
+}
+
+/// A backup file name with today's date (UTC), e.g. `halite-backup-2026-11-29.halb`.
+fn backup_file_name() -> String {
+    // Civil date from days since the epoch (Howard Hinnant's algorithm).
+    let days = i64::try_from(unix_now() / 86_400).unwrap_or(0);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("halite-backup-{y:04}-{m:02}-{d:02}.halb")
+}
+
+/// The backup is encrypted: save it through the file picker, or hand it to the share sheet.
+fn backup_encrypted(
+    app: &AppWindow,
+    platform: &Arc<Platform>,
+    mailbox: &Mailbox,
+    file: Result<Vec<u8>, SessionError>,
+    share: bool,
+    state: &Rc<RefCell<Ui>>,
+) {
+    let file = match file {
+        Ok(f) => f,
+        Err(e) => {
+            app.set_busy(false);
+            return app.set_backup_error(e.to_string().into());
+        }
+    };
+    if share {
+        app.set_busy(false);
+        match platform.share_file(&backup_file_name(), &file) {
+            // The share sheet can't tell us where it went; the user chose to share it.
+            Ok(()) => backup_saved(app, Ok(()), state),
+            Err(e) => app.set_backup_error(format!("Couldn't share the backup: {e}").into()),
+        }
+    } else {
+        let (weak, mailbox) = (app.as_weak(), mailbox.clone());
+        platform.save_document(
+            &backup_file_name(),
+            &file,
+            Box::new(move |r| {
+                deliver(&mailbox, &weak, Outcome::Saved(r.map(|_| ()).map_err(SessionError::Auth)));
+            }),
+        );
+    }
+}
+
+/// The backup was saved (or the share sheet opened): record it and go back to the codes.
+fn backup_saved(app: &AppWindow, result: Result<(), SessionError>, state: &Rc<RefCell<Ui>>) {
+    app.set_busy(false);
+    match result.and_then(|()| state.borrow().session.backup_done()) {
+        Ok(()) => {
+            app.set_backup_pass(SharedString::new());
+            app.set_backup_pass2(SharedString::new());
+            app.set_backup_required(false);
+            app.set_backup_stale(false);
+            app.set_page(PAGE_CODES);
+            show_toast(app, "Backup saved");
+        }
+        Err(SessionError::Auth(halite_app_platform::AuthError::Cancelled)) => {
+            app.set_backup_error("Not saved: choose where to keep the backup.".into());
+        }
+        Err(e) => app.set_backup_error(e.to_string().into()),
+    }
+}
+
+/// A file was picked for restoring: check it's a backup before asking for the passphrase.
+fn restore_picked(app: &AppWindow, file: Result<Vec<u8>, SessionError>, state: &Rc<RefCell<Ui>>) {
+    match file.and_then(|f| {
+        halite_app_core::backup::parse_header(&f).map(|_| ()).map_err(SessionError::Backup).map(|()| f)
+    }) {
+        Ok(f) => {
+            state.borrow_mut().restore_file = Some(f);
+            app.set_restore_file_chosen(true);
+            app.set_restore_error(SharedString::new());
+        }
+        Err(SessionError::Auth(halite_app_platform::AuthError::Cancelled)) => {}
+        Err(e) => app.set_restore_error(e.to_string().into()),
+    }
+}
+
+/// The backup decrypted: replace whatever vault is here (a lost one) with a new vault
+/// holding these accounts, behind the setup prompt.
+fn restore_decrypted(
+    app: &AppWindow,
+    accounts: Result<Accounts, SessionError>,
+    state: &Rc<RefCell<Ui>>,
+    mailbox: &Mailbox,
+) {
+    let accounts = match accounts {
+        Ok(a) => a,
+        Err(e) => {
+            app.set_busy(false);
+            return app.set_restore_error(e.to_string().into());
+        }
+    };
+    let mut s = state.borrow_mut();
+    s.restore_file = None;
+    if s.session.phase() != Phase::Setup
+        && let Err(e) = s.session.start_over()
+    {
+        app.set_busy(false);
+        return app.set_restore_error(e.to_string().into());
+    }
+    app.set_restore_pass(SharedString::new());
+    app.set_restore_file_chosen(false);
+    let (weak, mailbox) = (app.as_weak(), mailbox.clone());
+    if let Err(e) =
+        s.session.begin_restore(accounts, move |created| deliver(&mailbox, &weak, Outcome::Created(created)))
+    {
+        app.set_busy(false);
+        app.set_restore_error(e.to_string().into());
     }
 }
 

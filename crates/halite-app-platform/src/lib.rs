@@ -135,6 +135,25 @@ impl Platform {
         self.inner.paste_text()
     }
 
+    /// Asks the user where to save `bytes` (the system's file picker, suggesting `name`);
+    /// `done` gets an empty `Ok` once written, or why not (Cancelled when they backed out).
+    pub fn save_document(&self, name: &str, bytes: &[u8], done: Done) {
+        self.inner.save_document(name, bytes, done);
+    }
+
+    /// Asks the user for a file to open (the system's file picker); `done` gets its bytes.
+    pub fn open_document(&self, done: Done) {
+        self.inner.open_document(done);
+    }
+
+    /// Hands `bytes` to another app through the share sheet, as a file named `name`.
+    ///
+    /// # Errors
+    /// The platform's error.
+    pub fn share_file(&self, name: &str, bytes: &[u8]) -> Result<(), Error> {
+        self.inner.share_file(name, bytes)
+    }
+
     /// Blocks (or allows) screenshots and the app's preview in the recent-apps view.
     ///
     /// # Errors
