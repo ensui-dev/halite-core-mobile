@@ -29,6 +29,9 @@ use ui::{AppWindow, CodeRow};
 /// Measurement builds (`HALITE_APP_DEMO=1` at build time) open on the 200 demo accounts.
 const START_WITH_DEMO: bool = option_env!("HALITE_APP_DEMO").is_some();
 
+/// Development tools (the demo accounts) appear in debug and measurement builds only.
+const DEV_TOOLS: bool = cfg!(debug_assertions) || START_WITH_DEMO;
+
 /// How long the app may stay in the background before it locks itself (decided for M1).
 pub const AUTO_LOCK_AFTER: Duration = Duration::from_secs(60);
 
@@ -199,6 +202,7 @@ pub fn run_with(
         restore_file: None,
     }));
     app.set_demo(START_WITH_DEMO);
+    app.set_dev_tools(DEV_TOOLS);
     let rows = Rc::new(VecModel::<CodeRow>::default());
     app.set_rows(ModelRc::from(rows.clone()));
 
@@ -402,7 +406,7 @@ pub fn run_with(
     {
         let (state, refresh) = (state.clone(), refresh.clone());
         app.on_demo_toggled(move |on| {
-            state.borrow_mut().show_demo = on;
+            state.borrow_mut().show_demo = on && DEV_TOOLS;
             refresh(true);
         });
     }

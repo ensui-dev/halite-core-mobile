@@ -161,6 +161,7 @@ export component AppWindow inherits Window {
     in-out property <string> backup-error;
     in-out property <bool> backup-required; // the first backup: can't be skipped
     in property <bool> backup-stale; // accounts changed since the last backup
+    in property <bool> dev-tools; // debug and measurement builds only (the demo accounts)
     in-out property <string> restore-pass;
     in-out property <string> restore-error;
     in-out property <bool> restore-file-chosen;
@@ -434,7 +435,7 @@ export component AppWindow inherits Window {
                             accessible-label: "Hide codes until tapped";
                         }
                     }
-                    SettingRow {
+                    if root.dev-tools: SettingRow {
                         label: "Show 200 demo accounts";
                         hint: "Made-up accounts for testing how the list scrolls.";
                         Switch {
