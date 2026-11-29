@@ -10,6 +10,11 @@ publish.workspace = true
 
 [dependencies]
 halite-auth.workspace = true
+ring.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

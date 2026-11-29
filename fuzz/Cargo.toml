@@ -1,0 +1,38 @@
+[package]
+name = "halite-app-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+halite-app-core = { path = "../crates/halite-app-core" }
+
+# Kept out of the main workspace: fuzzing needs a nightly compiler.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "vault_contents"
+path = "fuzz_targets/vault_contents.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vault_file"
+path = "fuzz_targets/vault_file.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "otpauth"
+path = "fuzz_targets/otpauth.rs"
+test = false
+doc = false
+bench = false

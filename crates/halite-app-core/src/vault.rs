@@ -1,0 +1,498 @@
+//! The vault: the accounts, encrypted at rest.
+//!
+//! **Keys.** A random 256-bit [`DataKey`] encrypts the vault. The data key itself is never
+//! stored in the clear: the platform seals it with a hardware-backed key that needs the
+//! user's fingerprint, face or PIN (`halite-app-platform`), and the app stores only that
+//! sealed blob. Unlocking = the platform opens the blob, then [`open`] decrypts the vault.
+//!
+//! **File.** `HALV` magic, a format version, then a random 96-bit nonce and the
+//! ChaCha20-Poly1305 ciphertext of the accounts, with the 8-byte header as associated data
+//! (so it can't be changed undetected). A new nonce on every save.
+//!
+//! **Contents** (inside the encryption): a count, then per account the issuer, the account
+//! name and the secret, each length-prefixed. Every length is limited, so a damaged or
+//! hostile file is refused instead of exhausting memory.
+//!
+//! [`write_atomic`] replaces the file without ever leaving a half-written one behind.
+
+use std::fmt;
+use std::fs;
+use std::io::Write as _;
+use std::path::Path;
+
+use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
+use ring::rand::{SecureRandom, SystemRandom};
+use zeroize::Zeroizing;
+
+use crate::accounts::Accounts;
+use crate::otpauth::OtpAuth;
+
+/// The file's first bytes.
+pub const MAGIC: &[u8; 4] = b"HALV";
+/// The format this code writes.
+pub const VERSION: u8 = 1;
+const HEADER_LEN: usize = 8;
+const TAG_LEN: usize = 16;
+
+/// Most accounts a vault may hold.
+pub const MAX_ACCOUNTS: usize = 10_000;
+/// Longest issuer or account name, in bytes.
+pub const MAX_TEXT: usize = 1024;
+/// Longest secret, in bytes (real ones are 10–64).
+pub const MAX_SECRET: usize = 256;
+
+/// The vault's encryption key: 32 random bytes, wiped from memory when dropped.
+pub struct DataKey(Zeroizing<[u8; 32]>);
+
+impl fmt::Debug for DataKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("DataKey(<redacted>)")
+    }
+}
+
+impl DataKey {
+    /// A new random key.
+    ///
+    /// # Errors
+    /// When the system's random source fails.
+    pub fn generate() -> Result<Self, VaultError> {
+        let mut k = Zeroizing::new([0u8; 32]);
+        SystemRandom::new().fill(&mut *k).map_err(|_| VaultError::Random)?;
+        Ok(Self(k))
+    }
+
+    /// The key from its 32 bytes (as the platform returns them after opening the sealed key).
+    ///
+    /// # Errors
+    /// [`VaultError::Malformed`] when it isn't 32 bytes.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, VaultError> {
+        let arr: [u8; 32] = bytes.try_into().map_err(|_| VaultError::Malformed)?;
+        Ok(Self(Zeroizing::new(arr)))
+    }
+
+    /// The raw bytes, to hand to the platform for sealing.
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+
+    fn aead(&self) -> LessSafeKey {
+        // 32 bytes is ChaCha20-Poly1305's key length, so this can't fail.
+        LessSafeKey::new(UnboundKey::new(&CHACHA20_POLY1305, &*self.0).expect("32-byte key"))
+    }
+}
+
+/// Why a vault couldn't be read or written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VaultError {
+    /// Not a vault file.
+    NotAVault,
+    /// Written by a newer version of the app.
+    UnsupportedVersion(u8),
+    /// Wrong key, or the file was damaged or altered.
+    Damaged,
+    /// Decrypted, but the contents don't parse (or break a limit).
+    Malformed,
+    /// The system's random source failed.
+    Random,
+    /// Reading or writing the file failed.
+    Io(String),
+}
+
+impl fmt::Display for VaultError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotAVault => f.write_str("This isn't a Halite vault file."),
+            Self::UnsupportedVersion(v) => {
+                write!(f, "This vault was written by a newer version of Halite (format {v}); update the app.")
+            }
+            Self::Damaged => {
+                f.write_str("The vault couldn't be decrypted: wrong key, or the file is damaged.")
+            }
+            Self::Malformed => f.write_str("The vault's contents are damaged."),
+            Self::Random => f.write_str("The system's random number generator failed."),
+            Self::Io(e) => write!(f, "Couldn't read or write the vault: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for VaultError {}
+
+fn put_bytes(out: &mut Vec<u8>, b: &[u8]) {
+    // Lengths are checked against the limits before writing, so they fit in u16.
+    out.extend_from_slice(&u16::try_from(b.len()).unwrap_or(u16::MAX).to_le_bytes());
+    out.extend_from_slice(b);
+}
+
+/// The plaintext contents (inside the encryption).
+fn serialise(accounts: &Accounts) -> Result<Zeroizing<Vec<u8>>, VaultError> {
+    let items = accounts.items();
+    if items.len() > MAX_ACCOUNTS {
+        return Err(VaultError::Malformed);
+    }
+    let mut out = Zeroizing::new(Vec::with_capacity(4 + items.len() * 64));
+    out.extend_from_slice(&u32::try_from(items.len()).map_err(|_| VaultError::Malformed)?.to_le_bytes());
+    for a in items {
+        if a.issuer.len() > MAX_TEXT || a.account.len() > MAX_TEXT || a.secret().len() > MAX_SECRET {
+            return Err(VaultError::Malformed);
+        }
+        put_bytes(&mut out, a.issuer.as_bytes());
+        put_bytes(&mut out, a.account.as_bytes());
+        put_bytes(&mut out, a.secret());
+    }
+    Ok(out)
+}
+
+struct Reader<'a> {
+    data: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8], VaultError> {
+        if self.data.len() < n {
+            return Err(VaultError::Malformed);
+        }
+        let (head, rest) = self.data.split_at(n);
+        self.data = rest;
+        Ok(head)
+    }
+
+    fn bytes(&mut self, max: usize) -> Result<&'a [u8], VaultError> {
+        let len =
+            usize::from(u16::from_le_bytes(self.take(2)?.try_into().map_err(|_| VaultError::Malformed)?));
+        if len > max {
+            return Err(VaultError::Malformed);
+        }
+        self.take(len)
+    }
+
+    fn text(&mut self) -> Result<String, VaultError> {
+        String::from_utf8(self.bytes(MAX_TEXT)?.to_vec()).map_err(|_| VaultError::Malformed)
+    }
+}
+
+/// Parses decrypted contents.
+///
+/// # Errors
+/// [`VaultError::Malformed`] for anything that doesn't parse or breaks a limit.
+pub fn deserialise(plain: &[u8]) -> Result<Accounts, VaultError> {
+    let mut r = Reader { data: plain };
+    let count = u32::from_le_bytes(r.take(4)?.try_into().map_err(|_| VaultError::Malformed)?);
+    let count = usize::try_from(count).map_err(|_| VaultError::Malformed)?;
+    if count > MAX_ACCOUNTS {
+        return Err(VaultError::Malformed);
+    }
+    let mut accounts = Accounts::default();
+    for _ in 0..count {
+        let issuer = r.text()?;
+        let account = r.text()?;
+        let secret = Zeroizing::new(r.bytes(MAX_SECRET)?.to_vec());
+        if account.is_empty() || secret.is_empty() {
+            return Err(VaultError::Malformed);
+        }
+        // A vault never holds duplicates; refuse rather than silently merge.
+        accounts.add(OtpAuth { issuer, account, secret }).map_err(|_| VaultError::Malformed)?;
+    }
+    if !r.data.is_empty() {
+        return Err(VaultError::Malformed);
+    }
+    Ok(accounts)
+}
+
+/// Encrypts the accounts into the vault file's bytes.
+///
+/// # Errors
+/// [`VaultError::Random`] or [`VaultError::Malformed`] (an account breaks a limit).
+pub fn seal(key: &DataKey, accounts: &Accounts) -> Result<Vec<u8>, VaultError> {
+    let mut nonce = [0u8; NONCE_LEN];
+    SystemRandom::new().fill(&mut nonce).map_err(|_| VaultError::Random)?;
+    let mut header = [0u8; HEADER_LEN];
+    header[..4].copy_from_slice(MAGIC);
+    header[4] = VERSION;
+    let mut body = serialise(accounts)?;
+    key.aead()
+        .seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(header), &mut *body)
+        .map_err(|_| VaultError::Damaged)?;
+    let mut out = Vec::with_capacity(HEADER_LEN + NONCE_LEN + body.len());
+    out.extend_from_slice(&header);
+    out.extend_from_slice(&nonce);
+    out.extend_from_slice(&body);
+    Ok(out)
+}
+
+/// Decrypts and parses a vault file's bytes.
+///
+/// # Errors
+/// [`VaultError::NotAVault`], [`VaultError::UnsupportedVersion`], [`VaultError::Damaged`]
+/// (wrong key or altered) or [`VaultError::Malformed`].
+pub fn open(key: &DataKey, file: &[u8]) -> Result<Accounts, VaultError> {
+    if file.len() < HEADER_LEN || &file[..4] != MAGIC {
+        return Err(VaultError::NotAVault);
+    }
+    if file[4] != VERSION {
+        return Err(VaultError::UnsupportedVersion(file[4]));
+    }
+    if file[5..HEADER_LEN] != [0, 0, 0] || file.len() < HEADER_LEN + NONCE_LEN + TAG_LEN {
+        return Err(VaultError::Damaged);
+    }
+    let header: [u8; HEADER_LEN] = file[..HEADER_LEN].try_into().map_err(|_| VaultError::Damaged)?;
+    let nonce: [u8; NONCE_LEN] =
+        file[HEADER_LEN..HEADER_LEN + NONCE_LEN].try_into().map_err(|_| VaultError::Damaged)?;
+    let mut body = Zeroizing::new(file[HEADER_LEN + NONCE_LEN..].to_vec());
+    let plain = key
+        .aead()
+        .open_in_place(Nonce::assume_unique_for_key(nonce), Aad::from(header), &mut body)
+        .map_err(|_| VaultError::Damaged)?;
+    deserialise(plain)
+}
+
+/// Replaces `path` with `bytes` atomically: a temporary file in the same directory,
+/// flushed to disk, then renamed over the old one (and the directory flushed), so a crash
+/// leaves either the old file or the new one, never a mix.
+///
+/// # Errors
+/// [`VaultError::Io`].
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), VaultError> {
+    let io = |e: std::io::Error| VaultError::Io(e.to_string());
+    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let name = path.file_name().ok_or_else(|| VaultError::Io("no file name".into()))?;
+    let tmp = dir.join(format!(".{}.tmp", name.to_string_lossy()));
+    {
+        let mut f = fs::File::create(&tmp).map_err(io)?;
+        f.write_all(bytes).map_err(io)?;
+        f.sync_all().map_err(io)?;
+    }
+    fs::rename(&tmp, path).map_err(io)?;
+    if let Ok(d) = fs::File::open(dir) {
+        let _ = d.sync_all();
+    }
+    Ok(())
+}
+
+/// What [`Store::load`] reads back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stored {
+    /// The data key as the platform sealed it.
+    pub sealed_key: Vec<u8>,
+    /// The vault file (see [`open`]).
+    pub vault_file: Vec<u8>,
+}
+
+/// Where a vault lives: `vault.hal` (the encrypted accounts) and `vault.key` (the data key
+/// as the platform sealed it) in one private directory.
+#[derive(Debug, Clone)]
+pub struct Store {
+    dir: std::path::PathBuf,
+}
+
+impl Store {
+    /// The vault files in `dir` (the app's private storage).
+    #[must_use]
+    pub fn new(dir: impl Into<std::path::PathBuf>) -> Self {
+        Self { dir: dir.into() }
+    }
+
+    /// The encrypted accounts.
+    #[must_use]
+    pub fn vault_path(&self) -> std::path::PathBuf {
+        self.dir.join("vault.hal")
+    }
+
+    /// The sealed data key.
+    #[must_use]
+    pub fn key_path(&self) -> std::path::PathBuf {
+        self.dir.join("vault.key")
+    }
+
+    /// Whether a vault has been set up here (both files present).
+    #[must_use]
+    pub fn exists(&self) -> bool {
+        self.vault_path().is_file() && self.key_path().is_file()
+    }
+
+    /// The sealed key and the vault file, or `None` when there is no vault yet.
+    ///
+    /// # Errors
+    /// [`VaultError::Io`] when the files exist but can't be read, or only one exists.
+    pub fn load(&self) -> Result<Option<Stored>, VaultError> {
+        let io = |e: std::io::Error| VaultError::Io(e.to_string());
+        match (self.key_path().is_file(), self.vault_path().is_file()) {
+            (false, false) => Ok(None),
+            (true, true) => Ok(Some(Stored {
+                sealed_key: fs::read(self.key_path()).map_err(io)?,
+                vault_file: fs::read(self.vault_path()).map_err(io)?,
+            })),
+            _ => Err(VaultError::Io("one of the vault's two files is missing".into())),
+        }
+    }
+
+    /// Saves the sealed key (when given: first setup or a new key) and the vault file.
+    ///
+    /// # Errors
+    /// [`VaultError::Io`].
+    pub fn save(&self, sealed_key: Option<&[u8]>, vault_file: &[u8]) -> Result<(), VaultError> {
+        create_private_dir(&self.dir)?;
+        if let Some(k) = sealed_key {
+            write_atomic(&self.key_path(), k)?;
+        }
+        write_atomic(&self.vault_path(), vault_file)
+    }
+
+    /// Deletes both files (after the user confirmed: the accounts are gone unless backed up).
+    ///
+    /// # Errors
+    /// [`VaultError::Io`].
+    pub fn delete(&self) -> Result<(), VaultError> {
+        for p in [self.vault_path(), self.key_path()] {
+            match fs::remove_file(&p) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(VaultError::Io(e.to_string())),
+            }
+        }
+        Ok(())
+    }
+}
+
+fn create_private_dir(dir: &Path) -> Result<(), VaultError> {
+    let io = |e: std::io::Error| VaultError::Io(e.to_string());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        if !dir.is_dir() {
+            fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).map_err(io)?;
+        }
+    }
+    #[cfg(not(unix))]
+    fs::create_dir_all(dir).map_err(io)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> Accounts {
+        let mut a = Accounts::default();
+        a.add_uri("otpauth://totp/ACME:jane%40example.net?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP").unwrap();
+        a.add_uri("otpauth://totp/bare?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ").unwrap();
+        a.add_uri(
+            "otpauth://totp/%E6%97%A5%E6%9C%AC:%E5%A4%AA%E9%83%8E?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXQ",
+        )
+        .unwrap();
+        a
+    }
+
+    fn same(a: &Accounts, b: &Accounts, at: u64) -> bool {
+        a.items().len() == b.items().len()
+            && a.items().iter().zip(b.items()).all(|(x, y)| {
+                x.issuer == y.issuer && x.account == y.account && x.code_at(at) == y.code_at(at)
+            })
+    }
+
+    #[test]
+    fn seals_and_opens_with_the_same_key_only() {
+        let key = DataKey::generate().unwrap();
+        let file = seal(&key, &sample()).unwrap();
+        assert_eq!(&file[..5], b"HALV\x01");
+        let back = open(&key, &file).unwrap();
+        assert!(
+            same(&sample(), &back, 1_800_000_000),
+            "issuers, names (including Japanese) and codes survive"
+        );
+        assert_eq!(back.items()[2].issuer, "日本");
+        let other = DataKey::generate().unwrap();
+        assert_eq!(open(&other, &file).unwrap_err(), VaultError::Damaged);
+        let again = seal(&key, &sample()).unwrap();
+        assert_ne!(file, again, "a fresh nonce on every save");
+        assert_eq!(
+            open(&key, &seal(&key, &Accounts::default()).unwrap()).unwrap().items().len(),
+            0,
+            "an empty vault round-trips"
+        );
+        let round = DataKey::from_bytes(key.as_bytes()).unwrap();
+        assert!(open(&round, &file).is_ok());
+        assert!(DataKey::from_bytes(&[0; 31]).is_err());
+        assert_eq!(format!("{key:?}"), "DataKey(<redacted>)", "Debug never shows the key");
+    }
+
+    #[test]
+    fn any_change_is_detected() {
+        let key = DataKey::generate().unwrap();
+        let file = seal(&key, &sample()).unwrap();
+        for i in 0..file.len() {
+            let mut bad = file.clone();
+            bad[i] ^= 0x01;
+            assert!(open(&key, &bad).is_err(), "flipping byte {i} is noticed");
+        }
+        assert_eq!(open(&key, &file[..file.len() - 1]).unwrap_err(), VaultError::Damaged);
+        assert_eq!(open(&key, b"HALV").unwrap_err(), VaultError::NotAVault);
+        assert_eq!(open(&key, b"not a vault at all").unwrap_err(), VaultError::NotAVault);
+        let mut newer = file.clone();
+        newer[4] = 2;
+        assert_eq!(open(&key, &newer).unwrap_err(), VaultError::UnsupportedVersion(2));
+    }
+
+    #[test]
+    fn hostile_contents_are_refused() {
+        assert_eq!(deserialise(&[]).unwrap_err(), VaultError::Malformed);
+        assert_eq!(deserialise(&u32::MAX.to_le_bytes()).unwrap_err(), VaultError::Malformed, "absurd count");
+        let mut one = 1u32.to_le_bytes().to_vec();
+        one.extend_from_slice(&5000u16.to_le_bytes());
+        assert_eq!(deserialise(&one).unwrap_err(), VaultError::Malformed, "length over the limit");
+        let ok = serialise(&sample()).unwrap();
+        let mut trailing = ok.to_vec();
+        trailing.push(0);
+        assert_eq!(deserialise(&trailing).unwrap_err(), VaultError::Malformed, "trailing bytes");
+        for cut in 0..ok.len() {
+            assert!(deserialise(&ok[..cut]).is_err(), "truncated at {cut}");
+        }
+        assert!(same(&deserialise(&ok).unwrap(), &sample(), 1_800_000_000));
+    }
+
+    #[test]
+    fn writes_atomically() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.hal");
+        write_atomic(&path, b"first").unwrap();
+        write_atomic(&path, b"second").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"second");
+        let names: Vec<_> = fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names.len(), 1, "no temporary file left: {names:?}");
+    }
+
+    #[test]
+    fn store_saves_loads_and_deletes() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().join("private"));
+        assert!(!store.exists());
+        assert_eq!(store.load().unwrap(), None);
+        let key = DataKey::generate().unwrap();
+        let file = seal(&key, &sample()).unwrap();
+        store.save(Some(b"sealed-key"), &file).unwrap();
+        assert!(store.exists());
+        assert_eq!(
+            store.load().unwrap(),
+            Some(Stored { sealed_key: b"sealed-key".to_vec(), vault_file: file.clone() })
+        );
+        store.save(None, b"newer").unwrap();
+        assert_eq!(
+            store.load().unwrap().unwrap().sealed_key,
+            b"sealed-key",
+            "the key file is kept when not given"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = fs::metadata(dir.path().join("private")).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o700, "the directory is private");
+        }
+        fs::remove_file(store.key_path()).unwrap();
+        assert!(
+            matches!(store.load(), Err(VaultError::Io(_))),
+            "one file missing is an error, not an empty vault"
+        );
+        store.delete().unwrap();
+        assert_eq!(store.load().unwrap(), None);
+    }
+}
