@@ -73,7 +73,56 @@ Notes:
 | Extra tools | cargo-apk2 | dx (prebuilt), Gradle (generated) | tauri-cli, Trunk, wasm target, Gradle (generated) |
 | Things that bit | cargo-apk2 generates no activity by default | `dx bundle` makes an AAB; release APK via Gradle; the asset pipeline pulls an image-codec stack (AVIF/TIFF/EXR) | wasm-opt needs the wasm feature section (no full strip on the UI); the core's symbols must be stripped (7.6 → 4.2 MB) |
 
-## iOS
+## Accessibility
 
-See the iOS section of the comparison (Linux can compile-check only; simulator and device
-builds need macOS + Xcode).
+- Slint 1.19.1 on Android: no screen-reader support. The Android backend has no
+  accessibility bridge (no accesskit, nothing for TalkBack); `uiautomator` sees only the
+  window title. On desktop and iOS Slint goes through winit with accesskit; whether that
+  reaches VoiceOver on iOS is unconfirmed.
+- Dioxus and Tauri: the WebView's own accessibility (HTML semantics and the ARIA labels the
+  prototypes already set) for TalkBack and VoiceOver. Chromium builds its accessibility
+  tree only while a screen reader runs, so `uiautomator` saw nothing; a hands-on TalkBack
+  check is still to do.
+
+## iOS (from Linux)
+
+Nothing here compiles for iOS on Linux, not even `cargo check` of the shared core: `ring`
+(through halite-auth) compiles C/assembly and needs the iOS SDK (`SDKROOT`), which ships
+only with Xcode. Same for all three stacks. Options:
+
+- macOS + Xcode: the user's MacBook Pro 2018 (15", Intel; up to macOS Sequoia, so Xcode 26
+  runs; later Xcode releases may need macOS Tahoe, which this model can't run). On Intel
+  the simulator target is `x86_64-apple-ios`. All three stacks need Xcode for simulator
+  and device builds (Slint: XcodeGen project; Dioxus: dx; Tauri: `tauri ios`, CocoaPods).
+- GitHub macOS runners: release builds and App Store uploads.
+- Linux (xtool-style): would need the iOS SDK extracted from Xcode, plus signing with the
+  user's certificates. Whether that's acceptable under Apple's SDK licence is the user's
+  decision; not attempted.
+
+## Native features needed later (from the projects' docs and this test)
+
+| | Slint | Dioxus | Tauri |
+|---|---|---|---|
+| Clipboard (sensitive) | own JNI (done, ~45 lines) / own Swift | own (JNI / objc2) | plugin `write_secret` |
+| Biometrics | own: framework BiometricPrompt via JNI (needs Java callbacks: a small Java/Kotlin class and a Gradle build instead of cargo-apk2) | own, same | plugin `biometric` (prompt + `biometric_cipher`; key binding to Keystore unverified) |
+| Secure storage (Keystore / Keychain) | own | own | no official plugin (Stronghold is a password vault file); own Kotlin/Swift plugin |
+| QR scanning | own: NDK camera + a Rust QR decoder | own | plugin `barcode-scanner` |
+| Push (FCM / APNs) | own: FCM needs a Java/Kotlin service class | own, same | no official plugin; own plugin (Kotlin/Swift) |
+
+Every stack needs some Kotlin/Swift for biometrics callbacks and push; Tauri gives that
+code a structure (plugins with permissions) and ships most of M1 ready-made.
+
+## Recommendation
+
+**Tauri + Leptos.** It is the only stack that is accessible on both platforms today, ships
+most of M1 as official plugins (biometric prompt, QR scanning, a sensitive clipboard,
+local notifications), keeps secrets in the native Rust core with a capability-checked
+boundary to the page, and stays Rust on both halves. The price, on this entry-level
+device: content in ~0.8 s instead of ~0.35 s, ~210 MB instead of ~60 MB, two build
+halves plus Gradle, and old-WebView quirks (no safe-area insets on WebView 113).
+
+Slint is the better engine (2.4× faster to content, a quarter of the memory, the
+simplest build) and would be the pick if Android accessibility weren't a requirement or
+once Slint ships it; every native feature would be ours to write. Dioxus performs like
+Tauri without its plugin ecosystem; its advantages (smallest APK, one codebase, no IPC)
+don't outweigh that.
