@@ -84,6 +84,27 @@ Notes:
   tree only while a screen reader runs, so `uiautomator` saw nothing; a hands-on TalkBack
   check is still to do.
 
+### Update: Slint's open Android accessibility series works (2026-11-29)
+
+slint-ui/slint has an open seven-part series by fidderr adding Android accessibility
+through AccessKit (`accesskit_android`): #15055 (1/7, merged 2026-11-19), #15056–#15058
+and #14977 (scrolling, popups, modal, ids), #14976 (6/7, the Android adapter), #15059 (7/7,
+the focus indicator). Built the Slint prototype against #15059's head
+(`fidderr/slint@4cffa749dcabf2f119e3be62a9ff19f776ab5e75`, Slint 1.20.0-dev) with the
+`accessibility` feature, on the M500:
+
+- `uiautomator` now sees 49 elements instead of the window alone: the top-bar buttons,
+  the countdown as a progress bar ("Codes change in 4 seconds"), and every account row as
+  a focusable button with its full label ("Halite ID, user0@example.net, code 307 148").
+- The APK grows by ~330 KB (7.27 MB).
+- To fix in our markup: rows' inner texts are exposed too (a screen reader exploring by
+  touch would read them again); hide them from the accessibility tree.
+- Not tested: TalkBack itself (not installed on the M500), and parts 2–5 of the series.
+
+iOS: AccessKit has a young iOS adapter (`accesskit_ios` 0.2, VoiceOver fixes in November
+2026), but Slint doesn't use it yet (Slint runs on iOS through winit; the series is
+Android only). Connecting them would be our contribution, testable only on macOS.
+
 ## iOS (from Linux)
 
 Nothing here compiles for iOS on Linux, not even `cargo check` of the shared core: `ring`
