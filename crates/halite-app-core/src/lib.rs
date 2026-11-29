@@ -5,6 +5,6 @@ pub mod accounts;
 pub mod otpauth;
 pub mod vault;
 
-pub use accounts::{Account, Accounts, AddError, Code, unix_now};
+pub use accounts::{Account, Accounts, AddError, Code, EditError, unix_now};
 pub use otpauth::{OtpAuth, ParseError};
 pub use vault::{DataKey, VaultError};

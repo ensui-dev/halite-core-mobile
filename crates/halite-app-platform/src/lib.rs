@@ -127,6 +127,14 @@ impl Platform {
         self.inner.copy_sensitive(text)
     }
 
+    /// The clipboard's text, if it holds any (for the in-app Paste button).
+    ///
+    /// # Errors
+    /// The platform's error.
+    pub fn paste_text(&self) -> Result<Option<String>, Error> {
+        self.inner.paste_text()
+    }
+
     /// Blocks (or allows) screenshots and the app's preview in the recent-apps view.
     ///
     /// # Errors

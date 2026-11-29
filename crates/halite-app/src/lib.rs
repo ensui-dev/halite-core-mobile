@@ -37,6 +37,7 @@ const PAGE_CODES: i32 = 0;
 const PAGE_SETUP: i32 = 3;
 const PAGE_LOCKED: i32 = 4;
 const PAGE_KEY_LOST: i32 = 5;
+const PAGE_EDIT: i32 = 6;
 
 /// The app's lifecycle as the platform reports it: when it left the screen.
 #[derive(Debug, Default)]
@@ -85,6 +86,10 @@ struct Ui {
     demo: Accounts,
     show_demo: bool,
     step: u64,
+    /// The search box's text.
+    query: String,
+    /// The account open in the editor.
+    editing: Option<u64>,
 }
 
 impl Ui {
@@ -93,10 +98,10 @@ impl Ui {
     }
 }
 
-fn rows_at(accounts: &Accounts, now: u64) -> Vec<CodeRow> {
+fn rows_at(accounts: &Accounts, query: &str, now: u64) -> Vec<CodeRow> {
     accounts
-        .items()
-        .iter()
+        .matching(query)
+        .into_iter()
         .map(|a| CodeRow {
             id: i32::try_from(a.id).unwrap_or(i32::MAX),
             title: a.title().into(),
@@ -174,6 +179,8 @@ pub fn run_with(
         demo: Accounts::demo(200),
         show_demo: START_WITH_DEMO,
         step: 0,
+        query: String::new(),
+        editing: None,
     }));
     app.set_demo(START_WITH_DEMO);
     let rows = Rc::new(VecModel::<CodeRow>::default());
@@ -190,7 +197,10 @@ pub fn run_with(
             app.set_seconds_left(i32::try_from(30 - now % 30).unwrap_or(30));
             if force || s.step != now / 30 {
                 s.step = now / 30;
-                let fresh = s.shown().map_or_else(Vec::new, |a| rows_at(a, now));
+                let fresh = s.shown().map_or_else(Vec::new, |a| rows_at(a, &s.query, now));
+                app.set_account_count(
+                    s.shown().map_or(0, |a| i32::try_from(a.items().len()).unwrap_or(i32::MAX)),
+                );
                 if rows.row_count() == fresh.len() {
                     for (i, r) in fresh.into_iter().enumerate() {
                         rows.set_row_data(i, r);
@@ -209,6 +219,20 @@ pub fn run_with(
             let Some(app) = weak.upgrade() else { return };
             let phase = state.borrow().session.phase();
             app.set_busy(false);
+            if phase != Phase::Unlocked {
+                // Nothing about the accounts stays on screen behind the lock.
+                state.borrow_mut().query.clear();
+                state.borrow_mut().editing = None;
+                for clear in [
+                    AppWindow::set_search,
+                    AppWindow::set_add_text,
+                    AppWindow::set_edit_issuer,
+                    AppWindow::set_edit_account,
+                ] {
+                    clear(&app, SharedString::new());
+                }
+                app.set_editing(false);
+            }
             match phase {
                 Phase::Setup => app.set_page(PAGE_SETUP),
                 Phase::Locked => app.set_page(PAGE_LOCKED),
@@ -337,6 +361,7 @@ pub fn run_with(
                     state.borrow_mut().show_demo = false;
                     app.set_demo(false);
                     app.set_add_error(SharedString::new());
+                    app.set_add_text(SharedString::new());
                     app.set_page(PAGE_CODES);
                     refresh(true);
                     show_toast(&app, "Account added");
@@ -366,6 +391,80 @@ pub fn run_with(
             match platform.copy_sensitive(&digits) {
                 Ok(()) => show_toast(&app, "Code copied"),
                 Err(e) => show_toast(&app, &format!("Copying failed: {e}")),
+            }
+        });
+    }
+    {
+        let (state, refresh) = (state.clone(), refresh.clone());
+        app.on_search_changed(move |text| {
+            state.borrow_mut().query = text.to_string();
+            refresh(true);
+        });
+    }
+    {
+        let (weak, state) = (app.as_weak(), state.clone());
+        app.on_open_editor(move |id| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut s = state.borrow_mut();
+            if s.show_demo {
+                drop(s);
+                return show_toast(&app, "Demo accounts can't be edited");
+            }
+            let id = u64::try_from(id).unwrap_or(0);
+            let Some(a) = s.session.accounts().and_then(|a| a.items().iter().find(|a| a.id == id)) else {
+                return;
+            };
+            app.set_edit_issuer(a.issuer.as_str().into());
+            app.set_edit_account(a.account.as_str().into());
+            s.editing = Some(id);
+            app.set_edit_error(SharedString::new());
+            app.set_confirm_delete(false);
+            app.set_page(PAGE_EDIT);
+        });
+    }
+    {
+        let (weak, state, refresh) = (app.as_weak(), state.clone(), refresh.clone());
+        app.on_save_edit(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let Some(id) = state.borrow().editing else { return };
+            let saved = state.borrow_mut().session.edit(id, &app.get_edit_issuer(), &app.get_edit_account());
+            match saved {
+                Ok(()) => {
+                    app.set_page(PAGE_CODES);
+                    refresh(true);
+                    show_toast(&app, "Saved");
+                }
+                Err(e) => app.set_edit_error(e.to_string().into()),
+            }
+        });
+    }
+    {
+        let (weak, state, refresh) = (app.as_weak(), state.clone(), refresh.clone());
+        app.on_delete_account(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let Some(id) = state.borrow_mut().editing.take() else { return };
+            let removed = state.borrow_mut().session.remove(id);
+            match removed {
+                Ok(()) => {
+                    app.set_page(PAGE_CODES);
+                    refresh(true);
+                    show_toast(&app, "Account deleted");
+                }
+                Err(e) => app.set_edit_error(e.to_string().into()),
+            }
+        });
+    }
+    {
+        let (weak, platform) = (app.as_weak(), platform.clone());
+        app.on_paste(move || {
+            let Some(app) = weak.upgrade() else { return };
+            match platform.paste_text() {
+                Ok(Some(text)) => {
+                    app.set_add_text(text.trim().into());
+                    app.set_add_error(SharedString::new());
+                }
+                Ok(None) => show_toast(&app, "The clipboard is empty"),
+                Err(e) => show_toast(&app, &format!("Couldn't read the clipboard: {e}")),
             }
         });
     }

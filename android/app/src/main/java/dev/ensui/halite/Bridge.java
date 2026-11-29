@@ -208,6 +208,16 @@ public final class Bridge {
         cm.setPrimaryClip(clip);
     }
 
+    /** The clipboard's text, or null (for the in-app Paste button). */
+    public static String pasteText(Activity activity) {
+        ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null || !cm.hasPrimaryClip()) return null;
+        ClipData clip = cm.getPrimaryClip();
+        if (clip == null || clip.getItemCount() == 0) return null;
+        CharSequence text = clip.getItemAt(0).coerceToText(activity);
+        return text == null ? null : text.toString();
+    }
+
     /** Blocks screenshots and the Recents preview (FLAG_SECURE) while on. */
     public static void setSecure(Activity activity, boolean on) {
         activity.runOnUiThread(() -> {
