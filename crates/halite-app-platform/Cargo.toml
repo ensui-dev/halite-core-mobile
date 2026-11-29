@@ -1,0 +1,29 @@
+[package]
+name = "halite-app-platform"
+description = "The Halite app's platform layer: the hardware keystore behind the system's biometric/PIN prompt, the sensitive clipboard, screenshot blocking."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni.workspace = true
+# The same android-activity Slint's Android backend uses (one crate in the build).
+android-activity = { version = "0.6.1", features = ["native-activity"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# Already in the build through Slint's desktop backend.
+arboard = { version = "3", default-features = false }
+
+[lints.rust]
+# `deny`, not the workspace's `forbid`: JNI needs a few pointer conversions, each allowed
+# where it happens with the reason. Everything else stays safe.
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"

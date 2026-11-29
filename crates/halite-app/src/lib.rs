@@ -4,9 +4,11 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use halite_app_core::{Accounts, unix_now};
+use halite_app_platform::{Availability, Platform, Prompt};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 /// Code Slint generates from `ui/app.slint` (not ours to lint).
@@ -55,21 +57,25 @@ fn show_toast(app: &AppWindow, text: &str) {
     });
 }
 
-/// Builds the window and runs the event loop.
+/// Builds the window and runs the event loop, with the desktop stand-in platform.
 ///
 /// # Errors
 /// When the platform can't create the window.
+#[cfg(not(target_os = "android"))]
 pub fn run() -> Result<(), slint::PlatformError> {
-    run_with(|_| Err("copying needs platform code on this system".into()))
+    run_with(Platform::desktop())
 }
 
-/// Like [`run`], with the platform's way to copy a code (marked sensitive) to the clipboard.
+/// Builds the window and runs the event loop on `platform`.
 ///
 /// # Errors
 /// When the platform can't create the window.
-pub fn run_with(
-    copy_code: impl Fn(&str) -> Result<(), String> + 'static,
-) -> Result<(), slint::PlatformError> {
+pub fn run_with(platform: Platform) -> Result<(), slint::PlatformError> {
+    let platform = Arc::new(platform);
+    // Codes on screen: no screenshots, no preview in the recent-apps view.
+    if let Err(e) = platform.set_secure(true) {
+        eprintln!("cannot block screenshots: {e}");
+    }
     let app = AppWindow::new()?;
     app.set_version(env!("CARGO_PKG_VERSION").into());
     let state = Rc::new(RefCell::new(State {
@@ -138,8 +144,7 @@ pub fn run_with(
         });
     }
     {
-        let weak = app.as_weak();
-        let state = state.clone();
+        let (weak, state, platform) = (app.as_weak(), state.clone(), platform.clone());
         app.on_copy(move |id| {
             let Some(app) = weak.upgrade() else { return };
             let digits = {
@@ -148,7 +153,7 @@ pub fn run_with(
                 s.shown().items().iter().find(|a| a.id == id).map(|a| a.code_at(unix_now()).digits)
             };
             let Some(digits) = digits else { return };
-            match copy_code(&digits) {
+            match platform.copy_sensitive(&digits) {
                 Ok(()) => show_toast(&app, "Code copied"),
                 Err(e) => show_toast(&app, &format!("Copying failed: {e}")),
             }
@@ -162,7 +167,83 @@ pub fn run_with(
             }
         });
     }
+    {
+        let (weak, platform) = (app.as_weak(), platform.clone());
+        app.on_check_vault_key(move || check_vault_key(&weak, &platform));
+    }
     app.run()
+}
+
+/// A temporary check for S2 (Settings → "Test the vault key"): creates the key if needed,
+/// seals a test secret behind the prompt, opens it behind a second prompt, and compares.
+fn check_vault_key(weak: &slint::Weak<AppWindow>, platform: &Arc<Platform>) {
+    let Some(app) = weak.upgrade() else { return };
+    let say = |text: String| {
+        let weak = weak.clone();
+        move || {
+            if let Some(app) = weak.upgrade() {
+                app.set_check_result(text.into());
+            }
+        }
+    };
+    match platform.availability() {
+        Ok(Availability::Ready) => {}
+        Ok(Availability::NoScreenLock) => {
+            return say("Set a screen lock (PIN, pattern or password) first.".into())();
+        }
+        Ok(Availability::Unavailable) => return say("This device can't authenticate for the key.".into())(),
+        Err(e) => return say(format!("Error: {e}"))(),
+    }
+    let strongbox = match platform.key_exists() {
+        Ok(true) => None,
+        Ok(false) => match platform.create_key() {
+            Ok(sb) => Some(sb),
+            Err(e) => return say(format!("Couldn't create the key: {e}"))(),
+        },
+        Err(e) => return say(format!("Error: {e}"))(),
+    };
+    let created = match strongbox {
+        Some(true) => "Key created in StrongBox. ",
+        Some(false) => "Key created in the trusted environment. ",
+        None => "",
+    };
+    app.set_check_result(format!("{created}Waiting for the first prompt…").into());
+    let secret: Vec<u8> = (0..32u8).map(|i| i.wrapping_mul(37) ^ 0x5a).collect();
+    let (weak2, platform2, created) = (weak.clone(), Arc::downgrade(platform), created.to_owned());
+    platform.seal(
+        &secret.clone(),
+        Prompt { title: "Test the vault key", subtitle: "Step 1 of 2: seal" },
+        Box::new(move |sealed| {
+            let _ = slint::invoke_from_event_loop(move || {
+                let (Some(app), Some(platform)) = (weak2.upgrade(), platform2.upgrade()) else { return };
+                let sealed = match sealed {
+                    Ok(s) => s,
+                    Err(e) => return app.set_check_result(format!("{created}Sealing: {e}").into()),
+                };
+                app.set_check_result(
+                    format!("{created}Sealed {} bytes. Waiting for the second prompt…", sealed.len()).into(),
+                );
+                let weak3 = app.as_weak();
+                platform.open(
+                    &sealed,
+                    Prompt { title: "Test the vault key", subtitle: "Step 2 of 2: open" },
+                    Box::new(move |opened| {
+                        let _ = slint::invoke_from_event_loop(move || {
+                            let Some(app) = weak3.upgrade() else { return };
+                            let text = match opened {
+                                Ok(o) if o == secret => {
+                                    format!("{created}Works: sealed and opened, the secret matches.")
+                                }
+                                Ok(_) => format!("{created}Opened, but the secret doesn't match!"),
+                                Err(e) => format!("{created}Opening: {e}"),
+                            };
+                            app.set_check_result(text.into());
+                        });
+                    }),
+                );
+            });
+        }),
+    );
 }
 
 /// Android entry point (NativeActivity, through android-activity).
@@ -171,78 +252,18 @@ pub fn run_with(
 #[allow(clippy::no_mangle_with_rust_abi)] // android-activity calls it from Rust, with the Rust ABI.
 #[unsafe(no_mangle)]
 fn android_main(app: slint::android::AndroidApp) {
-    if let Err(e) = slint::android::init(app.clone()) {
+    let platform = match Platform::android(&app) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("cannot reach the Android platform bridge: {e}");
+            return;
+        }
+    };
+    if let Err(e) = slint::android::init(app) {
         eprintln!("cannot start Slint on Android: {e}");
         return;
     }
-    if let Err(e) = run_with(move |code| android_clipboard::copy_sensitive(&app, code)) {
+    if let Err(e) = run_with(platform) {
         eprintln!("the app stopped: {e}");
-    }
-}
-
-/// The clipboard on Android, through JNI: `ClipboardManager.setPrimaryClip` with the clip
-/// marked sensitive (`ClipDescription.EXTRA_IS_SENSITIVE`), so Android 13+ doesn't show
-/// the code in its clipboard preview. The only unsafe code: turning the VM and activity
-/// pointers android-activity hands us into JNI handles.
-#[cfg(target_os = "android")]
-#[allow(unsafe_code)]
-mod android_clipboard {
-    use jni::JavaVM;
-    use jni::objects::{JObject, JValue};
-
-    pub fn copy_sensitive(app: &slint::android::AndroidApp, text: &str) -> Result<(), String> {
-        // SAFETY: android-activity guarantees both pointers are valid for the app's lifetime.
-        let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }.map_err(|e| e.to_string())?;
-        let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
-        let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
-        let result = (|| -> jni::errors::Result<()> {
-            let service = env.new_string("clipboard")?;
-            let manager = env
-                .call_method(
-                    &activity,
-                    "getSystemService",
-                    "(Ljava/lang/String;)Ljava/lang/Object;",
-                    &[JValue::Object(&service)],
-                )?
-                .l()?;
-            let label = env.new_string("Halite code")?;
-            let value = env.new_string(text)?;
-            let clip = env
-                .call_static_method(
-                    "android/content/ClipData",
-                    "newPlainText",
-                    "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/ClipData;",
-                    &[JValue::Object(&label), JValue::Object(&value)],
-                )?
-                .l()?;
-            let description =
-                env.call_method(&clip, "getDescription", "()Landroid/content/ClipDescription;", &[])?.l()?;
-            let extras = env.new_object("android/os/PersistableBundle", "()V", &[])?;
-            let key = env.new_string("android.content.extra.IS_SENSITIVE")?;
-            env.call_method(
-                &extras,
-                "putBoolean",
-                "(Ljava/lang/String;Z)V",
-                &[JValue::Object(&key), JValue::Bool(1)],
-            )?;
-            env.call_method(
-                &description,
-                "setExtras",
-                "(Landroid/os/PersistableBundle;)V",
-                &[JValue::Object(&extras)],
-            )?;
-            env.call_method(
-                &manager,
-                "setPrimaryClip",
-                "(Landroid/content/ClipData;)V",
-                &[JValue::Object(&clip)],
-            )?;
-            Ok(())
-        })();
-        if result.is_err() && env.exception_check().unwrap_or(false) {
-            let _ = env.exception_describe();
-            let _ = env.exception_clear();
-        }
-        result.map_err(|e| e.to_string())
     }
 }

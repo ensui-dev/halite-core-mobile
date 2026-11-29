@@ -145,11 +145,13 @@ export component AppWindow inherits Window {
     in-out property <bool> hide-codes: false;
     in-out property <int> revealed: -1;
     in-out property <int> theme: 0; // 0 system, 1 light, 2 dark
+    in-out property <string> check-result;
 
     callback add-uri(string);
     callback copy(int);
     callback demo-toggled(bool);
     callback scan();
+    callback check-vault-key();
 
     changed theme => {
         Palette.color-scheme = theme == 1 ? ColorScheme.light : theme == 2 ? ColorScheme.dark : ColorScheme.unknown;
@@ -352,6 +354,36 @@ export component AppWindow inherits Window {
                             checked <=> root.demo;
                             accessible-label: "Show 200 demo accounts";
                             toggled => { root.demo-toggled(self.checked); }
+                        }
+                    }
+                    // Temporary (M1-S2): checks the hardware-backed vault key on the device.
+                    Rectangle {
+                        background: Tokens.surface;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 8px;
+                            Text {
+                                text: "Developer check";
+                                color: Tokens.text;
+                                font-weight: 600;
+                            }
+                            Text {
+                                text: "Creates the vault key in the device's keystore, then seals and opens a test secret. You'll be asked to authenticate twice.";
+                                color: Tokens.muted;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+                            PrimaryButton {
+                                text: "Test the vault key";
+                                secondary: true;
+                                clicked => { root.check-vault-key(); }
+                            }
+                            if root.check-result != "": Text {
+                                text: root.check-result;
+                                color: Tokens.text;
+                                wrap: word-wrap;
+                                accessible-role: text;
+                            }
                         }
                     }
                     Rectangle {

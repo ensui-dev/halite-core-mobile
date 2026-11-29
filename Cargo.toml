@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/halite-app-core", "crates/halite-app"]
+members = ["crates/halite-app-core", "crates/halite-app-platform", "crates/halite-app"]
 # Each UI prototype is its own workspace (own lockfile, mobile toolchains).
 exclude = ["prototypes"]
 

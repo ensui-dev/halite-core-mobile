@@ -1,0 +1,233 @@
+package dev.ensui.halite;
+
+import android.app.Activity;
+import android.app.KeyguardManager;
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
+import android.os.Build;
+import android.os.CancellationSignal;
+import android.os.PersistableBundle;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyPermanentlyInvalidatedException;
+import android.security.keystore.KeyProperties;
+import android.security.keystore.StrongBoxUnavailableException;
+import android.view.WindowManager;
+
+import java.nio.ByteBuffer;
+import java.security.KeyStore;
+import java.util.concurrent.Executor;
+
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+
+/**
+ * The Android APIs the Rust app needs, kept small and in one place (halite-app-platform
+ * calls these through JNI):
+ *
+ * - a hardware-backed AES-256-GCM key in the Android Keystore that only works after the
+ *   user authenticates (fingerprint/face or the device PIN, per use) and is invalidated
+ *   when new biometrics are enrolled;
+ * - encrypt/decrypt with that key behind the system prompt (BiometricPrompt with a
+ *   CryptoObject), results reported to Rust through {@link #nativeResult};
+ * - the clipboard with the clip marked sensitive (no preview on Android 13+);
+ * - FLAG_SECURE (no screenshots, no preview in Recents).
+ *
+ * Nothing here sees the vault's contents: it encrypts or decrypts the 32-byte data key the
+ * Rust side hands it.
+ */
+public final class Bridge {
+    private Bridge() {}
+
+    /** The Keystore alias of the vault key. */
+    public static final String KEY_ALIAS = "halite-vault-key";
+
+    // Status codes reported to Rust (keep in sync with halite-app-platform).
+    public static final int OK = 0;
+    public static final int CANCELLED = 1;
+    public static final int FAILED = 2;
+    public static final int KEY_INVALIDATED = 3;
+    public static final int NO_KEY = 4;
+    public static final int NOT_SECURE = 5;
+
+    /** Delivers a prompt's outcome to Rust: request id, status, data (or null), message. */
+    private static native void nativeResult(long id, int status, byte[] data, String message);
+
+    /** Whether the device has a secure lock screen (PIN, pattern or password). */
+    public static boolean deviceSecure(Activity activity) {
+        KeyguardManager km = (KeyguardManager) activity.getSystemService(Context.KEYGUARD_SERVICE);
+        return km != null && km.isDeviceSecure();
+    }
+
+    /**
+     * What can authenticate: 0 = biometrics or the device credential are ready, 1 = no
+     * secure lock screen, 2 = other (see the message in logs).
+     */
+    public static int authAvailability(Activity activity) {
+        if (!deviceSecure(activity)) return 1;
+        if (Build.VERSION.SDK_INT >= 30) {
+            BiometricManager bm = activity.getSystemService(BiometricManager.class);
+            int r = bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG
+                    | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+            return r == BiometricManager.BIOMETRIC_SUCCESS ? 0 : 2;
+        }
+        return 0;
+    }
+
+    private static KeyStore keyStore() throws Exception {
+        KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+        ks.load(null);
+        return ks;
+    }
+
+    public static boolean keyExists() throws Exception {
+        return keyStore().containsAlias(KEY_ALIAS);
+    }
+
+    public static void deleteKey() throws Exception {
+        keyStore().deleteEntry(KEY_ALIAS);
+    }
+
+    /**
+     * Creates the vault key (replacing any old one). Per-use authentication by strong
+     * biometrics or the device credential on Android 11+; Android 9–10 can only bind a
+     * key to biometrics per use, so there it's strong biometrics only. StrongBox when the
+     * device has it, else the TEE. Returns whether StrongBox was used.
+     */
+    public static boolean createKey() throws Exception {
+        try {
+            generate(true);
+            return true;
+        } catch (StrongBoxUnavailableException e) {
+            generate(false);
+            return false;
+        }
+    }
+
+    private static void generate(boolean strongBox) throws Exception {
+        KeyGenParameterSpec.Builder b = new KeyGenParameterSpec.Builder(KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .setUserAuthenticationRequired(true)
+                .setInvalidatedByBiometricEnrollment(true)
+                .setIsStrongBoxBacked(strongBox);
+        if (Build.VERSION.SDK_INT >= 30) {
+            b.setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG
+                    | KeyProperties.AUTH_DEVICE_CREDENTIAL);
+        }
+        KeyGenerator kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+        kg.init(b.build());
+        kg.generateKey();
+    }
+
+    /** Encrypts behind the prompt; the result is nonce (12 bytes) followed by ciphertext+tag. */
+    public static void encrypt(Activity activity, long id, byte[] plaintext, String title, String subtitle) {
+        run(activity, id, Cipher.ENCRYPT_MODE, null, plaintext, title, subtitle);
+    }
+
+    /** Decrypts what {@link #encrypt} produced, behind the prompt. */
+    public static void decrypt(Activity activity, long id, byte[] sealed, String title, String subtitle) {
+        run(activity, id, Cipher.DECRYPT_MODE, sealed, null, title, subtitle);
+    }
+
+    private static void run(Activity activity, long id, int mode, byte[] sealed, byte[] plaintext,
+                            String title, String subtitle) {
+        final Cipher cipher;
+        try {
+            if (!deviceSecure(activity)) {
+                nativeResult(id, NOT_SECURE, null, "Set a screen lock (PIN, pattern or password) first.");
+                return;
+            }
+            SecretKey key = (SecretKey) keyStore().getKey(KEY_ALIAS, null);
+            if (key == null) {
+                nativeResult(id, NO_KEY, null, "The vault key is missing.");
+                return;
+            }
+            cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            if (mode == Cipher.ENCRYPT_MODE) {
+                cipher.init(Cipher.ENCRYPT_MODE, key);
+            } else {
+                if (sealed == null || sealed.length < 12 + 16) {
+                    nativeResult(id, FAILED, null, "The wrapped key is damaged.");
+                    return;
+                }
+                cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, sealed, 0, 12));
+            }
+        } catch (KeyPermanentlyInvalidatedException e) {
+            nativeResult(id, KEY_INVALIDATED, null, "The vault key was invalidated (new biometrics were added).");
+            return;
+        } catch (Exception e) {
+            nativeResult(id, FAILED, null, e.toString());
+            return;
+        }
+        activity.runOnUiThread(() -> prompt(activity, id, mode, cipher, sealed, plaintext, title, subtitle));
+    }
+
+    private static void prompt(Activity activity, long id, int mode, Cipher cipher, byte[] sealed,
+                               byte[] plaintext, String title, String subtitle) {
+        Executor executor = activity.getMainExecutor();
+        BiometricPrompt.Builder b = new BiometricPrompt.Builder(activity).setTitle(title);
+        if (subtitle != null && !subtitle.isEmpty()) b.setSubtitle(subtitle);
+        if (Build.VERSION.SDK_INT >= 30) {
+            b.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG
+                    | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+        } else {
+            b.setNegativeButton("Cancel", executor, (d, w) -> nativeResult(id, CANCELLED, null, "Cancelled."));
+        }
+        BiometricPrompt.AuthenticationCallback callback = new BiometricPrompt.AuthenticationCallback() {
+            @Override
+            public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                try {
+                    Cipher c = result.getCryptoObject().getCipher();
+                    byte[] out;
+                    if (mode == Cipher.ENCRYPT_MODE) {
+                        byte[] body = c.doFinal(plaintext);
+                        out = ByteBuffer.allocate(12 + body.length).put(c.getIV()).put(body).array();
+                    } else {
+                        out = c.doFinal(sealed, 12, sealed.length - 12);
+                    }
+                    nativeResult(id, OK, out, null);
+                } catch (Exception e) {
+                    nativeResult(id, FAILED, null, e.toString());
+                }
+            }
+
+            @Override
+            public void onAuthenticationError(int code, CharSequence message) {
+                // (Android 9–10's Cancel button reports through its own listener above.)
+                boolean cancelled = code == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED
+                        || code == BiometricPrompt.BIOMETRIC_ERROR_CANCELED;
+                nativeResult(id, cancelled ? CANCELLED : FAILED, null, String.valueOf(message));
+            }
+        };
+        b.build().authenticate(new BiometricPrompt.CryptoObject(cipher), new CancellationSignal(), executor, callback);
+    }
+
+    /** Copies text with the clip marked sensitive (Android 13+ shows no preview). */
+    public static void copySensitive(Activity activity, String text) {
+        ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+        ClipData clip = ClipData.newPlainText("Halite code", text);
+        PersistableBundle extras = new PersistableBundle();
+        extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+        clip.getDescription().setExtras(extras);
+        cm.setPrimaryClip(clip);
+    }
+
+    /** Blocks screenshots and the Recents preview (FLAG_SECURE) while on. */
+    public static void setSecure(Activity activity, boolean on) {
+        activity.runOnUiThread(() -> {
+            if (on) {
+                activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            } else {
+                activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
+        });
+    }
+}

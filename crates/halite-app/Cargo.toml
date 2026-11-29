@@ -18,6 +18,7 @@ path = "src/main.rs"
 
 [dependencies]
 halite-app-core = { path = "../halite-app-core" }
+halite-app-platform = { path = "../halite-app-platform" }
 
 # Desktop: winit + femtovg, with accessibility (AccessKit) for screen readers.
 [target.'cfg(not(target_os = "android"))'.dependencies]
@@ -26,15 +27,13 @@ slint = { workspace = true, features = ["std", "compat-1-2", "backend-winit", "r
 # Android: android-activity backend (Skia), accessibility through AccessKit.
 [target.'cfg(target_os = "android")'.dependencies]
 slint = { workspace = true, features = ["std", "compat-1-2", "backend-android-activity-06", "accessibility"] }
-jni.workspace = true
 
 [build-dependencies]
 slint-build.workspace = true
 
 [lints.rust]
-# `deny`, not the workspace's `forbid`: Android's entry point needs #[unsafe(no_mangle)] and
-# JNI needs two pointer conversions; each place allows it with a reason. (S2 moves JNI to
-# halite-app-platform.)
+# `deny`, not the workspace's `forbid`: Android's entry point needs #[unsafe(no_mangle)],
+# allowed there with the reason. JNI lives in halite-app-platform.
 unsafe_code = "deny"
 missing_docs = "warn"
 
