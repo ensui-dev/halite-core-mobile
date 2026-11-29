@@ -1,0 +1,22 @@
+{
+  "apk": "tauri-plain.apk",
+  "package": "dev.ensui.halite.proto.tauri",
+  "apk_bytes": 6023213,
+  "native_libs_bytes": 4361088,
+  "native_libs_compressed_bytes": 4361088,
+  "activity": "dev.ensui.halite.proto.tauri/.MainActivity",
+  "cold_start_ms_runs": [
+    242,
+    234,
+    263,
+    229,
+    253,
+    255,
+    242
+  ],
+  "cold_start_ms_median": 242,
+  "pss_kb": 123887,
+  "rss_kb": 237684,
+  "webview_renderer_pss_kb": 91712,
+  "total_pss_kb": 215599
+}

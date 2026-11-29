@@ -1,0 +1,29 @@
+# The core half: native Rust holding the accounts; the WebView only ever receives codes.
+[package]
+name = "halite-proto-tauri"
+description = "Phase 0 prototype of the Halite app's authenticator screens: Tauri + Leptos (core half)."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+publish = false
+
+[lib]
+name = "halite_proto_tauri_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+
+[dependencies]
+halite-app-core = { path = "../../../crates/halite-app-core" }
+tauri = { version = "2.13.0", features = [] }
+tauri-plugin-clipboard-manager = "2.5.0"
+serde = { version = "1", features = ["derive"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }

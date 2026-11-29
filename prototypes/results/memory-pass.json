@@ -1,0 +1,26 @@
+{
+  "slint": {
+    "total_pss_kb_runs": [
+      58790,
+      59471,
+      59108
+    ],
+    "total_pss_kb_median": 59108
+  },
+  "dioxus": {
+    "total_pss_kb_runs": [
+      209459,
+      206544,
+      209308
+    ],
+    "total_pss_kb_median": 209308
+  },
+  "tauri": {
+    "total_pss_kb_runs": [
+      217639,
+      215665,
+      215592
+    ],
+    "total_pss_kb_median": 215665
+  }
+}

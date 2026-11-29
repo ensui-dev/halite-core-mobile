@@ -1,0 +1,22 @@
+{
+  "apk": "dioxus-plain.apk",
+  "package": "dev.ensui.halite.proto.dioxus",
+  "apk_bytes": 3377772,
+  "native_libs_bytes": 3270432,
+  "native_libs_compressed_bytes": 1103945,
+  "activity": "dev.ensui.halite.proto.dioxus/dev.dioxus.main.MainActivity",
+  "cold_start_ms_runs": [
+    382,
+    371,
+    387,
+    369,
+    371,
+    391,
+    370
+  ],
+  "cold_start_ms_median": 371,
+  "pss_kb": 92288,
+  "rss_kb": 228904,
+  "webview_renderer_pss_kb": 68147,
+  "total_pss_kb": 160435
+}

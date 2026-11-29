@@ -6,3 +6,6 @@
 *.keystore
 *.jks
 local.properties
+__pycache__/
+/prototypes/tauri/dist/
+/prototypes/tauri/src-tauri/gen/schemas/

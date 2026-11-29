@@ -1,0 +1,2 @@
+# Names, not identifiers needing backticks in docs.
+doc-valid-idents = ["WebView", "WebAssembly", "NativeActivity", "OpenID", ".."]

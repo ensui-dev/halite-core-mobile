@@ -1,0 +1,40 @@
+# The UI half: Leptos compiled to WebAssembly (built by Trunk), shown in the system WebView.
+[package]
+name = "halite-proto-tauri-ui"
+description = "Phase 0 prototype of the Halite app's authenticator screens: Tauri + Leptos (UI half)."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+publish = false
+
+# Own workspace (with the Tauri core half), outside the main one.
+[workspace]
+members = ["src-tauri"]
+
+[dependencies]
+leptos = { version = "0.8.23", features = ["csr"] }
+wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4.80"
+js-sys = "0.3.107"
+serde = { version = "1", features = ["derive"] }
+serde-wasm-bindgen = "0.6.5"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = "s"
+panic = "abort"
+
+# The WebAssembly UI keeps its target_features section (wasm-opt needs it): strip debug
+# info only there. The native core is fully stripped.
+[profile.release.package.halite-proto-tauri-ui]
+strip = "debuginfo"

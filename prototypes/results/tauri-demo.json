@@ -1,0 +1,27 @@
+{
+  "apk": "tauri-demo.apk",
+  "package": "dev.ensui.halite.proto.tauri",
+  "apk_bytes": 6023213,
+  "native_libs_bytes": 4361088,
+  "native_libs_compressed_bytes": 4361088,
+  "activity": "dev.ensui.halite.proto.tauri/.MainActivity",
+  "cold_start_ms_runs": [
+    242,
+    237,
+    236
+  ],
+  "cold_start_ms_median": 237,
+  "pss_kb": 120203,
+  "rss_kb": 234088,
+  "webview_renderer_pss_kb": 97869,
+  "total_pss_kb": 218072,
+  "layer": "dev.ensui.halite.proto.tauri/dev.ensui.halite.proto.tauri.MainActivity#5411",
+  "refresh_ms": 16.67,
+  "frames": 697,
+  "janky_frames": 10,
+  "janky_pct": 1.4,
+  "dropped_frames": 31,
+  "frame_ms_p50": 16.67,
+  "frame_ms_p90": 16.67,
+  "frame_ms_p99": 33.34
+}

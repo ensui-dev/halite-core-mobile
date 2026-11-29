@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The main window may call the app's own commands only. The clipboard is written from Rust, so the page gets no clipboard permission.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

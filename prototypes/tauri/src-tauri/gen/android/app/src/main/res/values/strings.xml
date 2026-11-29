@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">"Halite (Tauri)"</string>
+    <string name="main_activity_title">"Halite (Tauri)"</string>
+</resources>

@@ -1,0 +1,22 @@
+{
+  "apk": "slint-plain.apk",
+  "package": "dev.ensui.halite.proto.slint",
+  "apk_bytes": 6943207,
+  "native_libs_bytes": 14080888,
+  "native_libs_compressed_bytes": 6933969,
+  "activity": "dev.ensui.halite.proto.slint/android.app.NativeActivity",
+  "cold_start_ms_runs": [
+    194,
+    194,
+    183,
+    194,
+    192,
+    194,
+    215
+  ],
+  "cold_start_ms_median": 194,
+  "pss_kb": 56128,
+  "rss_kb": 151820,
+  "webview_renderer_pss_kb": 0,
+  "total_pss_kb": 56128
+}

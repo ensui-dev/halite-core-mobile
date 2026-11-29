@@ -1,0 +1,25 @@
+{
+  "apk": "slint-demo.apk",
+  "package": "dev.ensui.halite.proto.slint",
+  "apk_bytes": 6943207,
+  "native_libs_bytes": 14080888,
+  "native_libs_compressed_bytes": 6934032,
+  "activity": "dev.ensui.halite.proto.slint/android.app.NativeActivity",
+  "cold_start_ms_runs": [
+    198,
+    197,
+    200
+  ],
+  "cold_start_ms_median": 198,
+  "pss_kb": 50978,
+  "rss_kb": 148208,
+  "layer": "dev.ensui.halite.proto.slint/android.app.NativeActivity#958",
+  "refresh_ms": 16.67,
+  "frames": 522,
+  "janky_frames": 10,
+  "janky_pct": 1.9,
+  "dropped_frames": 18,
+  "frame_ms_p50": 16.67,
+  "frame_ms_p90": 16.68,
+  "frame_ms_p99": 33.33
+}

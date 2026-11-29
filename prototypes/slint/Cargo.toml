@@ -1,0 +1,78 @@
+[package]
+name = "halite-proto-slint"
+description = "Phase 0 prototype of the Halite app's authenticator screens, built with Slint."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+publish = false
+
+# Own workspace: mobile toolchains and Slint's dependency tree stay out of the main one.
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "halite-proto-slint"
+path = "src/main.rs"
+
+[dependencies]
+halite-app-core = { path = "../../crates/halite-app-core" }
+slint = "1.19.1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { version = "1.19.1", features = ["backend-android-activity-06"] }
+jni = "0.21.1"  # already in Slint's tree; used for the clipboard
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+[lints.rust]
+# `deny`, not `forbid`: Android's entry point needs #[unsafe(no_mangle)], allowed there alone.
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = "s"
+panic = "abort"
+
+# cargo-apk2 packaging.
+[package.metadata.android]
+package = "dev.ensui.halite.proto.slint"
+apk_name = "halite-proto-slint"
+build_targets = ["aarch64-linux-android", "x86_64-linux-android"]
+
+[package.metadata.android.sdk]
+min_sdk_version = 26
+target_sdk_version = 36
+
+[package.metadata.android.application]
+label = "Halite (Slint)"
+
+# cargo-apk2 generates no activity by default: the NativeActivity that loads our library.
+[[package.metadata.android.application.activity]]
+name = "android.app.NativeActivity"
+exported = true
+window_soft_input_mode = "adjustResize"
+# Handled by the app (Slint re-lays out), so Android doesn't restart the activity and lose state.
+config_changes = "orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
+
+[[package.metadata.android.application.activity.meta_data]]
+name = "android.app.lib_name"
+value = "halite_proto_slint"
+
+[[package.metadata.android.application.activity.intent_filter]]
+actions = ["android.intent.action.MAIN"]
+categories = ["android.intent.category.LAUNCHER"]
+
+[package.metadata.android.signing.release]
+path = "../debug.keystore"
+keystore_password = "android"

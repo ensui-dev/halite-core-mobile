@@ -1,0 +1,17 @@
+[application]
+name = "halite-proto-dioxus"
+
+[bundle]
+identifier = "dev.ensui.halite.proto.dioxus"
+publisher = "Halite"
+short_description = "Halite (Dioxus prototype)"
+
+# Android: same SDK levels as the Slint prototype, and a DayNight theme so the WebView
+# reports the system's dark mode to the page (prefers-color-scheme).
+[android]
+min_sdk = 26
+target_sdk = 36
+compile_sdk = 36
+
+[android.application]
+theme = "@style/Theme.AppCompat.DayNight.NoActionBar"
