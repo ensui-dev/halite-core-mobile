@@ -1,0 +1,386 @@
+// The Halite app (Slint): codes, add an account, settings.
+// Colours are the suite's (halite-ui's halite.css), light and dark.
+
+import { LineEdit, Switch, ListView, ComboBox, AboutSlint, Palette } from "std-widgets.slint";
+
+export struct CodeRow {
+    id: int,
+    title: string,
+    account: string,
+    code: string,
+}
+
+global Tokens {
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    out property <color> bg: dark ? #12141a : #f3f4f7;
+    out property <color> surface: dark ? #1a1d25 : #ffffff;
+    out property <color> text: dark ? #e7e8ee : #1a1d24;
+    out property <color> muted: dark ? #9ba1b0 : #586070;
+    out property <color> border: dark ? #2b2f3a : #dcdfe6;
+    out property <color> accent: dark ? #a69bff : #4b3fd1;
+    out property <color> accent-soft: dark ? #262344 : #ecebfb;
+    out property <color> on-accent: dark ? #16132b : #ffffff;
+    out property <color> warn: dark ? #e0a243 : #b26b00;
+    out property <color> bad: dark ? #f06a62 : #c8322b;
+}
+
+component TextButton inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+    min-width: 48px;
+    height: 48px;
+    border-radius: 8px;
+    background: ta.pressed ? Tokens.accent-soft : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            accessible-role: none; // the parent reads the label
+            text: root.text;
+            color: Tokens.accent;
+            font-size: 16px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component PrimaryButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> secondary: false;
+    callback clicked;
+    height: 48px;
+    border-radius: 8px;
+    border-width: secondary ? 1px : 0;
+    border-color: Tokens.border;
+    background: !enabled ? Tokens.border : secondary ? (ta.pressed ? Tokens.accent-soft : Tokens.surface) : (ta.pressed ? Tokens.accent.darker(0.2) : Tokens.accent);
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    Text {
+        accessible-role: none; // the parent reads the label
+        text: root.text;
+        color: !root.enabled ? Tokens.muted : root.secondary ? Tokens.accent : Tokens.on-accent;
+        font-size: 16px;
+        font-weight: 600;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+component TopBar inherits HorizontalLayout {
+    in property <string> title;
+    height: 56px;
+    padding-left: 16px;
+    padding-right: 4px;
+    spacing: 4px;
+    Text {
+        text: root.title;
+        font-size: 22px;
+        font-weight: 700;
+        color: Tokens.text;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+        accessible-role: text;
+    }
+    @children
+}
+
+component SettingRow inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    background: Tokens.surface;
+    min-height: 64px;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.label;
+                color: Tokens.text;
+                font-size: 16px;
+                wrap: word-wrap;
+            }
+            if root.hint != "": Text {
+                text: root.hint;
+                color: Tokens.muted;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            @children
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Halite";
+    preferred-width: 400px;
+    preferred-height: 800px;
+    background: Tokens.bg;
+    default-font-size: 16px;
+
+    in property <[CodeRow]> rows;
+    in property <int> seconds-left: 30;
+    in property <string> version;
+    in-out property <int> page: 0; // 0 codes, 1 add, 2 settings
+    in-out property <string> add-error;
+    in-out property <string> toast;
+    in-out property <bool> demo: false;
+    in-out property <bool> hide-codes: false;
+    in-out property <int> revealed: -1;
+    in-out property <int> theme: 0; // 0 system, 1 light, 2 dark
+
+    callback add-uri(string);
+    callback copy(int);
+    callback demo-toggled(bool);
+    callback scan();
+
+    changed theme => {
+        Palette.color-scheme = theme == 1 ? ColorScheme.light : theme == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    VerticalLayout {
+        padding-top: root.safe-area-insets.top;
+        padding-bottom: root.safe-area-insets.bottom;
+
+        // Codes
+        if root.page == 0: VerticalLayout {
+            TopBar {
+                title: "Codes";
+                TextButton {
+                    text: "Add";
+                    clicked => {
+                        root.add-error = "";
+                        root.page = 1;
+                    }
+                }
+                TextButton {
+                    text: "Settings";
+                    clicked => { root.page = 2; }
+                }
+            }
+            // One countdown for every code: they all change on the same 30-second boundary.
+            Rectangle {
+                height: 4px;
+                background: Tokens.border;
+                accessible-role: progress-indicator;
+                accessible-label: "Codes change in " + root.seconds-left + " seconds";
+                accessible-value: root.seconds-left;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * root.seconds-left / 30;
+                    background: root.seconds-left <= 5 ? Tokens.warn : Tokens.accent;
+                }
+            }
+            if root.rows.length == 0: VerticalLayout {
+                alignment: center;
+                padding: 32px;
+                spacing: 16px;
+                Text {
+                    text: "No accounts yet";
+                    font-size: 20px;
+                    font-weight: 600;
+                    color: Tokens.text;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: "When a service offers two-factor sign-in, add its setup link or QR code here.";
+                    color: Tokens.muted;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+                PrimaryButton {
+                    text: "Add an account";
+                    clicked => {
+                        root.add-error = "";
+                        root.page = 1;
+                    }
+                }
+            }
+            if root.rows.length > 0: ListView {
+                vertical-stretch: 1;
+                for row in root.rows: Rectangle {
+                    height: 76px;
+                    background: rta.pressed ? Tokens.accent-soft : Tokens.surface;
+                    accessible-role: button;
+                    accessible-label: row.title + ", " + row.account + ", code " + (root.hide-codes && root.revealed != row.id ? "hidden" : row.code);
+                    accessible-action-default => { root.copy(row.id); }
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            horizontal-stretch: 1;
+                            Text {
+                                accessible-role: none; // the parent reads the label
+                                text: row.title;
+                                font-size: 16px;
+                                font-weight: 600;
+                                color: Tokens.text;
+                                overflow: elide;
+                            }
+                            Text {
+                                accessible-role: none; // the parent reads the label
+                                text: row.account;
+                                font-size: 13px;
+                                color: Tokens.muted;
+                                overflow: elide;
+                            }
+                        }
+                        Text {
+                            accessible-role: none; // the parent reads the label
+                            text: root.hide-codes && root.revealed != row.id ? "••• •••" : row.code;
+                            font-size: 28px;
+                            font-weight: 600;
+                            font-family: "monospace";
+                            color: root.seconds-left <= 5 ? Tokens.warn : Tokens.accent;
+                            vertical-alignment: center;
+                            horizontal-stretch: 0;
+                        }
+                    }
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        background: Tokens.border;
+                    }
+                    rta := TouchArea {
+                        clicked => {
+                            if root.hide-codes && root.revealed != row.id {
+                                root.revealed = row.id;
+                            } else {
+                                root.copy(row.id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Add an account
+        if root.page == 1: VerticalLayout {
+            TopBar {
+                title: "Add an account";
+                TextButton {
+                    text: "Cancel";
+                    clicked => { root.page = 0; }
+                }
+            }
+            VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+                alignment: start;
+                Text {
+                    text: "Paste the setup link (it starts with otpauth://) that the service shows next to its QR code.";
+                    color: Tokens.muted;
+                    wrap: word-wrap;
+                }
+                uri := LineEdit {
+                    placeholder-text: "otpauth://totp/…";
+                    accessible-label: "Setup link";
+                    accepted => { root.add-uri(self.text); }
+                }
+                if root.add-error != "": Text {
+                    text: root.add-error;
+                    color: Tokens.bad;
+                    wrap: word-wrap;
+                    accessible-role: text;
+                }
+                PrimaryButton {
+                    text: "Add account";
+                    enabled: uri.text != "";
+                    clicked => { root.add-uri(uri.text); }
+                }
+                PrimaryButton {
+                    text: "Scan a QR code";
+                    secondary: true;
+                    clicked => { root.scan(); }
+                }
+            }
+        }
+
+        // Settings
+        if root.page == 2: VerticalLayout {
+            TopBar {
+                title: "Settings";
+                TextButton {
+                    text: "Done";
+                    clicked => { root.page = 0; }
+                }
+            }
+            Flickable {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: 1px;
+                    alignment: start;
+                    SettingRow {
+                        label: "Appearance";
+                        ComboBox {
+                            model: ["Follow system", "Light", "Dark"];
+                            current-index <=> root.theme;
+                        }
+                    }
+                    SettingRow {
+                        label: "Hide codes until tapped";
+                        hint: "Useful when others can see your screen.";
+                        Switch {
+                            checked <=> root.hide-codes;
+                            accessible-label: "Hide codes until tapped";
+                        }
+                    }
+                    SettingRow {
+                        label: "Show 200 demo accounts";
+                        hint: "Made-up accounts for testing how the list scrolls.";
+                        Switch {
+                            checked <=> root.demo;
+                            accessible-label: "Show 200 demo accounts";
+                            toggled => { root.demo-toggled(self.checked); }
+                        }
+                    }
+                    Rectangle {
+                        background: Tokens.surface;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 8px;
+                            Text {
+                                text: "Halite " + root.version;
+                                color: Tokens.muted;
+                            }
+                            AboutSlint {
+                                preferred-height: 200px;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.toast != "": Rectangle {
+            height: 48px;
+            background: Tokens.text;
+            accessible-role: text;
+            accessible-label: root.toast;
+            Text {
+                text: root.toast;
+                color: Tokens.bg;
+            }
+        }
+    }
+}

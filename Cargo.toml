@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/halite-app-core"]
+members = ["crates/halite-app-core", "crates/halite-app"]
 # Each UI prototype is its own workspace (own lockfile, mobile toolchains).
 exclude = ["prototypes"]
 
@@ -13,6 +13,9 @@ repository = "https://github.com/ensui-dev/halite-app"
 publish = false
 
 [workspace.dependencies]
+slint = { version = "1.19.1", default-features = false }
+slint-build = "1.19.1"
+jni = "0.21.1"
 halite-auth = { git = "https://github.com/ensui-dev/halite-common", rev = "abd47b52fff67f2067c9628d38aaee82cdcf9f7f" }
 
 [workspace.lints.rust]
@@ -23,3 +26,16 @@ missing_docs = "warn"
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 module_name_repetitions = "allow"
+
+# Slint with its open Android accessibility series (AccessKit; slint-ui/slint #14976 and
+# #15059 by fidderr, not merged yet), pinned to one commit. Back to a release when it ships.
+[patch.crates-io]
+slint = { git = "https://github.com/fidderr/slint", rev = "4cffa749dcabf2f119e3be62a9ff19f776ab5e75" }
+slint-build = { git = "https://github.com/fidderr/slint", rev = "4cffa749dcabf2f119e3be62a9ff19f776ab5e75" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = "s"
+panic = "abort"
