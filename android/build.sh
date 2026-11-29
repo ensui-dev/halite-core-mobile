@@ -14,7 +14,7 @@ export JAVA_HOME=${JAVA_HOME:-/usr/lib/jvm/default}
 # newer platform names such as android-37.0 on its own).
 export ANDROID_JAR=${ANDROID_JAR:-$ANDROID_HOME/platforms/android-36/android.jar}
 CARGO_FLAGS=(); [ "$PROFILE" = release ] && CARGO_FLAGS=(--release)
-cargo ndk --platform 28 -t arm64-v8a -o app/src/main/jniLibs build "${CARGO_FLAGS[@]}" -p halite-app --lib
+cargo ndk --platform 30 -t arm64-v8a -o app/src/main/jniLibs build "${CARGO_FLAGS[@]}" -p halite-app --lib
 if [ "$PROFILE" = release ]; then
   ./gradlew --no-daemon -q assembleRelease
   BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)

@@ -9,8 +9,9 @@ android {
 
     defaultConfig {
         applicationId = "dev.ensui.halite"
-        // Android 9+: BiometricPrompt (decided for M1).
-        minSdk = 28
+        // Android 11+: per-use authentication by biometrics OR the device PIN (decided for M1;
+        // Android 9-10 can bind a key to biometrics only).
+        minSdk = 30
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"

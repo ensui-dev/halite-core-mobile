@@ -1,0 +1,297 @@
+//! The vault session: setup, unlock, lock, saving. UI-independent, so it's tested on the
+//! desktop with the platform stand-in.
+//!
+//! Prompt-protected steps are split in two: `begin_*` asks the platform (the prompt
+//! appears; the answer arrives later on another thread, through the callback) and
+//! `finish_*` takes that answer on the event loop and changes the session. The data key
+//! exists in memory only while unlocked; [`Session::lock`] drops it (and the accounts),
+//! and both are wiped as they're dropped.
+
+use std::fmt;
+use std::sync::Arc;
+
+use halite_app_core::vault::{self, Store};
+use halite_app_core::{Accounts, AddError, DataKey, VaultError};
+use halite_app_platform::{AuthError, Availability, Platform, Prompt};
+
+/// Where the session is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Phase {
+    /// No vault yet: offer setup.
+    Setup,
+    /// A vault exists and is locked.
+    Locked,
+    /// Unlocked: the accounts are in memory.
+    Unlocked,
+}
+
+/// Why a session step failed, in words for the screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionError {
+    /// The prompt didn't succeed (cancelled, invalidated key, no screen lock…).
+    Auth(AuthError),
+    /// Reading, decrypting or writing the vault failed.
+    Vault(VaultError),
+    /// The device has no secure screen lock.
+    NoScreenLock,
+    /// The platform failed outright.
+    Platform(String),
+    /// Adding an account was refused.
+    Add(AddError),
+    /// The step needs an unlocked vault.
+    NotUnlocked,
+}
+
+impl fmt::Display for SessionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Auth(e) => e.fmt(f),
+            Self::Vault(e) => e.fmt(f),
+            Self::NoScreenLock => f.write_str("Set a screen lock (PIN, pattern or password) on this device first: Halite keeps your codes behind it."),
+            Self::Platform(e) => write!(f, "Something went wrong on this device: {e}"),
+            Self::Add(e) => e.fmt(f),
+            Self::NotUnlocked => f.write_str("Unlock the vault first."),
+        }
+    }
+}
+
+impl std::error::Error for SessionError {}
+
+impl SessionError {
+    /// Whether the vault key is gone for good (new biometrics, or the screen lock was
+    /// removed): only restoring a backup or starting over helps.
+    #[must_use]
+    pub fn key_lost(&self) -> bool {
+        matches!(self, Self::Auth(AuthError::KeyInvalidated | AuthError::NoKey))
+    }
+}
+
+/// What setup's prompt hands back: the new data key and its sealed form.
+pub struct Created {
+    key: DataKey,
+    sealed: Vec<u8>,
+}
+
+struct Open {
+    key: DataKey,
+    accounts: Accounts,
+}
+
+/// The vault session.
+pub struct Session {
+    store: Store,
+    platform: Arc<Platform>,
+    open: Option<Open>,
+}
+
+const SETUP_PROMPT: Prompt<'static> =
+    Prompt { title: "Protect your codes", subtitle: "Confirm it's you to create Halite's vault" };
+const UNLOCK_PROMPT: Prompt<'static> = Prompt { title: "Unlock Halite", subtitle: "" };
+
+impl Session {
+    /// A session over the vault files in `store`.
+    #[must_use]
+    pub fn new(store: Store, platform: Arc<Platform>) -> Self {
+        Self { store, platform, open: None }
+    }
+
+    /// Where the session is.
+    #[must_use]
+    pub fn phase(&self) -> Phase {
+        if self.open.is_some() {
+            Phase::Unlocked
+        } else if self.store.exists() {
+            Phase::Locked
+        } else {
+            Phase::Setup
+        }
+    }
+
+    /// The accounts, while unlocked.
+    #[must_use]
+    pub fn accounts(&self) -> Option<&Accounts> {
+        self.open.as_ref().map(|o| &o.accounts)
+    }
+
+    /// Setup, step 1: checks the screen lock, creates the keystore key and a data key, and
+    /// asks the platform to seal it (the prompt appears). `done` gets the result, later.
+    ///
+    /// # Errors
+    /// Before any prompt: no screen lock, or the platform failed.
+    pub fn begin_setup(
+        &self,
+        done: impl FnOnce(Result<Created, SessionError>) + Send + 'static,
+    ) -> Result<(), SessionError> {
+        match self.platform.availability().map_err(|e| SessionError::Platform(e.0))? {
+            Availability::Ready => {}
+            Availability::NoScreenLock => return Err(SessionError::NoScreenLock),
+            Availability::Unavailable => {
+                return Err(SessionError::Platform(
+                    "this device can't authenticate you for a protected key".into(),
+                ));
+            }
+        }
+        self.platform.create_key().map_err(|e| SessionError::Platform(e.0))?;
+        let key = DataKey::generate().map_err(SessionError::Vault)?;
+        let raw = *key.as_bytes();
+        self.platform.seal(
+            &raw,
+            SETUP_PROMPT,
+            Box::new(move |sealed| {
+                done(sealed.map(|sealed| Created { key, sealed }).map_err(SessionError::Auth));
+            }),
+        );
+        Ok(())
+    }
+
+    /// Setup, step 2: saves the sealed key and an empty vault, and unlocks.
+    ///
+    /// # Errors
+    /// Writing the files failed.
+    pub fn finish_setup(&mut self, created: Created) -> Result<(), SessionError> {
+        let accounts = Accounts::default();
+        let file = vault::seal(&created.key, &accounts).map_err(SessionError::Vault)?;
+        self.store.save(Some(&created.sealed), &file).map_err(SessionError::Vault)?;
+        self.open = Some(Open { key: created.key, accounts });
+        Ok(())
+    }
+
+    /// Unlock, step 1: asks the platform to open the sealed key (the prompt appears).
+    ///
+    /// # Errors
+    /// Before any prompt: no vault, or the files can't be read.
+    pub fn begin_unlock(
+        &self,
+        done: impl FnOnce(Result<DataKey, SessionError>) + Send + 'static,
+    ) -> Result<(), SessionError> {
+        let stored = self
+            .store
+            .load()
+            .map_err(SessionError::Vault)?
+            .ok_or(SessionError::Vault(VaultError::Io("there is no vault yet".into())))?;
+        self.platform.open(
+            &stored.sealed_key,
+            UNLOCK_PROMPT,
+            Box::new(move |opened| {
+                done(
+                    opened
+                        .map_err(SessionError::Auth)
+                        .and_then(|bytes| DataKey::from_bytes(&bytes).map_err(SessionError::Vault)),
+                );
+            }),
+        );
+        Ok(())
+    }
+
+    /// Unlock, step 2: decrypts the vault with the opened key.
+    ///
+    /// # Errors
+    /// The vault can't be read or decrypted.
+    pub fn finish_unlock(&mut self, key: DataKey) -> Result<(), SessionError> {
+        let stored = self
+            .store
+            .load()
+            .map_err(SessionError::Vault)?
+            .ok_or(SessionError::Vault(VaultError::Io("the vault disappeared".into())))?;
+        let accounts = vault::open(&key, &stored.vault_file).map_err(SessionError::Vault)?;
+        self.open = Some(Open { key, accounts });
+        Ok(())
+    }
+
+    /// Locks: the data key and the accounts leave memory (wiped as they're dropped).
+    pub fn lock(&mut self) {
+        self.open = None;
+    }
+
+    /// Adds an account from an `otpauth://` link and saves the vault.
+    ///
+    /// # Errors
+    /// Locked, the link is refused, or saving failed (then nothing changes).
+    pub fn add_uri(&mut self, uri: &str) -> Result<u64, SessionError> {
+        let open = self.open.as_mut().ok_or(SessionError::NotUnlocked)?;
+        let mut next = open.accounts.clone();
+        let id = next.add_uri(uri).map_err(SessionError::Add)?;
+        let file = vault::seal(&open.key, &next).map_err(SessionError::Vault)?;
+        self.store.save(None, &file).map_err(SessionError::Vault)?;
+        open.accounts = next;
+        Ok(id)
+    }
+
+    /// Starts over: deletes the vault files and the keystore key (the accounts are gone
+    /// unless a backup exists). Only after the user confirmed.
+    ///
+    /// # Errors
+    /// Deleting failed.
+    pub fn start_over(&mut self) -> Result<(), SessionError> {
+        self.open = None;
+        self.store.delete().map_err(SessionError::Vault)?;
+        self.platform.delete_key().map_err(|e| SessionError::Platform(e.0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use super::*;
+
+    const URI: &str = "otpauth://totp/ACME:jane?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+
+    fn session(dir: &std::path::Path, platform: Arc<Platform>) -> Session {
+        Session::new(Store::new(dir.join("vault")), platform)
+    }
+
+    /// The desktop stand-in answers prompts at once, on this thread.
+    fn wait<T: Send + 'static>(
+        f: impl FnOnce(Box<dyn FnOnce(Result<T, SessionError>) + Send>),
+    ) -> Result<T, SessionError> {
+        let (tx, rx) = mpsc::channel();
+        f(Box::new(move |r| tx.send(r).unwrap()));
+        rx.recv().unwrap()
+    }
+
+    #[test]
+    fn setup_unlock_lock_and_persist() {
+        let dir = tempfile::tempdir().unwrap();
+        let platform = Arc::new(Platform::desktop());
+        let mut s = session(dir.path(), platform.clone());
+        assert_eq!(s.phase(), Phase::Setup);
+        let created = wait(|d| s.begin_setup(d).unwrap()).unwrap();
+        s.finish_setup(created).unwrap();
+        assert_eq!(s.phase(), Phase::Unlocked);
+        assert_eq!(s.accounts().unwrap().items().len(), 0);
+        s.add_uri(URI).unwrap();
+        assert!(matches!(s.add_uri(URI), Err(SessionError::Add(AddError::Duplicate))));
+        s.lock();
+        assert_eq!((s.phase(), s.accounts().is_none()), (Phase::Locked, true));
+        assert_eq!(s.add_uri(URI).unwrap_err(), SessionError::NotUnlocked);
+
+        // A new session (an app restart) over the same files and keystore.
+        let mut again = session(dir.path(), platform);
+        assert_eq!(again.phase(), Phase::Locked);
+        let key = wait(|d| again.begin_unlock(d).unwrap()).unwrap();
+        again.finish_unlock(key).unwrap();
+        let accounts = again.accounts().unwrap();
+        assert_eq!((accounts.items().len(), accounts.items()[0].issuer.as_str()), (1, "ACME"));
+        let raw = std::fs::read(dir.path().join("vault/vault.hal")).unwrap();
+        assert!(!raw.windows(4).any(|w| w == b"ACME"), "the file holds no plaintext");
+    }
+
+    #[test]
+    fn a_lost_key_and_starting_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let platform = Arc::new(Platform::desktop());
+        let mut s = session(dir.path(), platform.clone());
+        let created = wait(|d| s.begin_setup(d).unwrap()).unwrap();
+        s.finish_setup(created).unwrap();
+        s.lock();
+        platform.delete_key().unwrap(); // e.g. the screen lock was removed
+        let err = wait(|d| s.begin_unlock(d).unwrap()).unwrap_err();
+        assert!(err.key_lost(), "{err:?}");
+        assert!(SessionError::Auth(AuthError::KeyInvalidated).key_lost());
+        assert!(!SessionError::Auth(AuthError::Cancelled).key_lost());
+        s.start_over().unwrap();
+        assert_eq!(s.phase(), Phase::Setup);
+        assert_eq!(platform.key_exists(), Ok(false));
+    }
+}

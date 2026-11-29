@@ -111,6 +111,14 @@ impl Platform {
         Self { inner: desktop::Desktop::default() }
     }
 
+    /// The desktop stand-in, keeping its unprotected key in `file` so a development vault
+    /// can be reopened after a restart. Development only.
+    #[cfg(not(target_os = "android"))]
+    #[must_use]
+    pub fn desktop_persistent(file: std::path::PathBuf) -> Self {
+        Self { inner: desktop::Desktop::persistent(file) }
+    }
+
     /// Copies text to the clipboard, marked sensitive where the platform supports it.
     ///
     /// # Errors
@@ -143,7 +151,9 @@ impl Platform {
         self.inner.key_exists()
     }
 
-    /// Creates the vault key, replacing any old one (old sealed data becomes unreadable).
+    /// Creates the vault key, replacing any old one (old sealed data becomes unreadable). On
+    /// Android it needs the user's strong biometrics or device PIN for every use (the app
+    /// requires Android 11+ for that).
     /// Returns whether it lives in a dedicated security chip (StrongBox) rather than the
     /// processor's trusted environment.
     ///

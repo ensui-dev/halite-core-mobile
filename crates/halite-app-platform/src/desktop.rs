@@ -12,6 +12,8 @@ use crate::{AuthError, Availability, Done, Error, Prompt};
 #[derive(Default)]
 pub struct Desktop {
     key: Mutex<Option<u64>>,
+    /// Where the stand-in keeps its key between runs (development only; unprotected).
+    file: Option<std::path::PathBuf>,
 }
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -33,6 +35,13 @@ fn checksum(key: u64, data: &[u8]) -> u64 {
 }
 
 impl Desktop {
+    /// A stand-in that keeps its (unprotected) key in `file`, so a development vault can be
+    /// reopened after a restart.
+    pub fn persistent(file: std::path::PathBuf) -> Self {
+        let key = std::fs::read_to_string(&file).ok().and_then(|s| s.trim().parse().ok());
+        Self { key: Mutex::new(key), file: Some(file) }
+    }
+
     #[allow(clippy::unused_self)] // Same shape as on Android.
     pub fn copy_sensitive(&self, text: &str) -> Result<(), Error> {
         let mut cb = arboard::Clipboard::new().map_err(|e| Error(e.to_string()))?;
@@ -58,11 +67,17 @@ impl Desktop {
         #[allow(clippy::cast_possible_truncation)] // Only the low bits matter here.
         let key = mix(nanos as u64 ^ NEXT.fetch_add(1, Ordering::Relaxed));
         *self.key.lock().map_err(|e| Error(e.to_string()))? = Some(key);
+        if let Some(f) = &self.file {
+            std::fs::write(f, key.to_string()).map_err(|e| Error(e.to_string()))?;
+        }
         Ok(false)
     }
 
     pub fn delete_key(&self) -> Result<(), Error> {
         *self.key.lock().map_err(|e| Error(e.to_string()))? = None;
+        if let Some(f) = &self.file {
+            let _ = std::fs::remove_file(f);
+        }
         Ok(())
     }
 
