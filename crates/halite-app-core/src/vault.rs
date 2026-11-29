@@ -124,8 +124,8 @@ fn put_bytes(out: &mut Vec<u8>, b: &[u8]) {
     out.extend_from_slice(b);
 }
 
-/// The plaintext contents (inside the encryption).
-fn serialise(accounts: &Accounts) -> Result<Zeroizing<Vec<u8>>, VaultError> {
+/// The plaintext contents (inside the encryption); also what backups hold.
+pub(crate) fn serialise(accounts: &Accounts) -> Result<Zeroizing<Vec<u8>>, VaultError> {
     let items = accounts.items();
     if items.len() > MAX_ACCOUNTS {
         return Err(VaultError::Malformed);
