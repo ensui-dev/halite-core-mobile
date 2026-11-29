@@ -18,11 +18,17 @@ cargo ndk --platform 30 -t arm64-v8a -o app/src/main/jniLibs build "${CARGO_FLAG
 if [ "$PROFILE" = release ]; then
   ./gradlew --no-daemon -q assembleRelease
   BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-  OUT=app/build/outputs/apk/release/halite-release.apk
-  "$BT/apksigner" sign --ks ../prototypes/debug.keystore --ks-pass pass:android \
-    --out "$OUT" app/build/outputs/apk/release/app-release-unsigned.apk
-  rm -f "$OUT.idsig"
-  echo "$OUT"
+  UNSIGNED=app/build/outputs/apk/release/app-release-unsigned.apk
+  KS=../prototypes/debug.keystore
+  if [ -f "$KS" ]; then
+    OUT=app/build/outputs/apk/release/halite-release.apk
+    "$BT/apksigner" sign --ks "$KS" --ks-pass pass:android --out "$OUT" "$UNSIGNED"
+    rm -f "$OUT.idsig"
+    echo "$OUT"
+  else
+    # No test keystore here (it's git-ignored, e.g. in CI): leave the APK unsigned.
+    echo "$UNSIGNED (unsigned)"
+  fi
 else
   ./gradlew --no-daemon -q assembleDebug
   echo app/build/outputs/apk/debug/app-debug.apk
