@@ -136,11 +136,31 @@ fn create_with(
     Ok(out)
 }
 
-/// Opens a backup file with its passphrase.
+/// A backup file's header, checked: what restoring needs before any key derivation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Header<'a> {
+    /// Argon2id memory, in KiB.
+    pub m_cost: u32,
+    /// Argon2id passes.
+    pub t_cost: u32,
+    /// Argon2id lanes.
+    pub p_cost: u32,
+    /// The salt.
+    pub salt: &'a [u8],
+    /// The bytes authenticated as associated data.
+    pub aad: &'a [u8],
+    /// The nonce.
+    pub nonce: [u8; NONCE_LEN],
+    /// The ciphertext with its tag.
+    pub body: &'a [u8],
+}
+
+/// Checks a backup file's header without deriving any key (cheap; also fuzzed).
 ///
 /// # Errors
-/// [`BackupError`] saying what's wrong.
-pub fn restore(file: &[u8], passphrase: &str) -> Result<Accounts, BackupError> {
+/// [`BackupError::NotABackup`], [`BackupError::UnsupportedVersion`],
+/// [`BackupError::BadParameters`] or [`BackupError::WrongPassphraseOrDamaged`].
+pub fn parse_header(file: &[u8]) -> Result<Header<'_>, BackupError> {
     if file.len() < 5 || &file[..4] != MAGIC {
         return Err(BackupError::NotABackup);
     }
@@ -151,22 +171,37 @@ pub fn restore(file: &[u8], passphrase: &str) -> Result<Accounts, BackupError> {
         return Err(BackupError::WrongPassphraseOrDamaged);
     }
     let word = |i: usize| u32::from_le_bytes([file[i], file[i + 1], file[i + 2], file[i + 3]]);
-    let (m, t, p) = (word(8), word(12), word(16));
-    if !(Params::MIN_M_COST..=MAX_M_COST).contains(&m)
-        || !(1..=MAX_T_COST).contains(&t)
-        || !(1..=MAX_P_COST).contains(&p)
+    let (m_cost, t_cost, p_cost) = (word(8), word(12), word(16));
+    if !(Params::MIN_M_COST..=MAX_M_COST).contains(&m_cost)
+        || !(1..=MAX_T_COST).contains(&t_cost)
+        || !(1..=MAX_P_COST).contains(&p_cost)
     {
         return Err(BackupError::BadParameters);
     }
-    let header = &file[..HEADER_LEN];
-    let salt = &file[HEADER_LEN - SALT_LEN..HEADER_LEN];
     let nonce: [u8; NONCE_LEN] = file[HEADER_LEN..HEADER_LEN + NONCE_LEN]
         .try_into()
         .map_err(|_| BackupError::WrongPassphraseOrDamaged)?;
-    let key = derive(passphrase, salt, m, t, p)?;
-    let mut body = Zeroizing::new(file[HEADER_LEN + NONCE_LEN..].to_vec());
+    Ok(Header {
+        m_cost,
+        t_cost,
+        p_cost,
+        salt: &file[HEADER_LEN - SALT_LEN..HEADER_LEN],
+        aad: &file[..HEADER_LEN],
+        nonce,
+        body: &file[HEADER_LEN + NONCE_LEN..],
+    })
+}
+
+/// Opens a backup file with its passphrase.
+///
+/// # Errors
+/// [`BackupError`] saying what's wrong.
+pub fn restore(file: &[u8], passphrase: &str) -> Result<Accounts, BackupError> {
+    let h = parse_header(file)?;
+    let key = derive(passphrase, h.salt, h.m_cost, h.t_cost, h.p_cost)?;
+    let mut body = Zeroizing::new(h.body.to_vec());
     let plain = key
-        .open_in_place(Nonce::assume_unique_for_key(nonce), Aad::from(header), &mut body)
+        .open_in_place(Nonce::assume_unique_for_key(h.nonce), Aad::from(h.aad), &mut body)
         .map_err(|_| BackupError::WrongPassphraseOrDamaged)?;
     vault::deserialise(plain).map_err(|_| BackupError::Malformed)
 }
