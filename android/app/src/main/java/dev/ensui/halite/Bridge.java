@@ -8,7 +8,6 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
-import android.os.Build;
 import android.os.CancellationSignal;
 import android.os.PersistableBundle;
 import android.security.keystore.KeyGenParameterSpec;
@@ -70,13 +69,10 @@ public final class Bridge {
      */
     public static int authAvailability(Activity activity) {
         if (!deviceSecure(activity)) return 1;
-        if (Build.VERSION.SDK_INT >= 30) {
-            BiometricManager bm = activity.getSystemService(BiometricManager.class);
-            int r = bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG
-                    | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
-            return r == BiometricManager.BIOMETRIC_SUCCESS ? 0 : 2;
-        }
-        return 0;
+        BiometricManager bm = activity.getSystemService(BiometricManager.class);
+        int r = bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG
+                | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+        return r == BiometricManager.BIOMETRIC_SUCCESS ? 0 : 2;
     }
 
     private static KeyStore keyStore() throws Exception {
@@ -94,10 +90,9 @@ public final class Bridge {
     }
 
     /**
-     * Creates the vault key (replacing any old one). Per-use authentication by strong
-     * biometrics or the device credential on Android 11+; Android 9–10 can only bind a
-     * key to biometrics per use, so there it's strong biometrics only. StrongBox when the
-     * device has it, else the TEE. Returns whether StrongBox was used.
+     * Creates the vault key (replacing any old one): per-use authentication by strong
+     * biometrics or the device credential (the app needs Android 11+ for exactly this),
+     * StrongBox when the device has it, else the TEE. Returns whether StrongBox was used.
      */
     public static boolean createKey() throws Exception {
         try {
@@ -117,11 +112,9 @@ public final class Bridge {
                 .setKeySize(256)
                 .setUserAuthenticationRequired(true)
                 .setInvalidatedByBiometricEnrollment(true)
-                .setIsStrongBoxBacked(strongBox);
-        if (Build.VERSION.SDK_INT >= 30) {
-            b.setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG
-                    | KeyProperties.AUTH_DEVICE_CREDENTIAL);
-        }
+                .setIsStrongBoxBacked(strongBox)
+                .setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG
+                        | KeyProperties.AUTH_DEVICE_CREDENTIAL);
         KeyGenerator kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
         kg.init(b.build());
         kg.generateKey();
@@ -175,12 +168,8 @@ public final class Bridge {
         Executor executor = activity.getMainExecutor();
         BiometricPrompt.Builder b = new BiometricPrompt.Builder(activity).setTitle(title);
         if (subtitle != null && !subtitle.isEmpty()) b.setSubtitle(subtitle);
-        if (Build.VERSION.SDK_INT >= 30) {
-            b.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG
-                    | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
-        } else {
-            b.setNegativeButton("Cancel", executor, (d, w) -> nativeResult(id, CANCELLED, null, "Cancelled."));
-        }
+        b.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG
+                | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
         BiometricPrompt.AuthenticationCallback callback = new BiometricPrompt.AuthenticationCallback() {
             @Override
             public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
@@ -201,7 +190,6 @@ public final class Bridge {
 
             @Override
             public void onAuthenticationError(int code, CharSequence message) {
-                // (Android 9–10's Cancel button reports through its own listener above.)
                 boolean cancelled = code == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED
                         || code == BiometricPrompt.BIOMETRIC_ERROR_CANCELED;
                 nativeResult(id, cancelled ? CANCELLED : FAILED, null, String.valueOf(message));

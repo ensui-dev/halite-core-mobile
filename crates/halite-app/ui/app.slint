@@ -138,20 +138,27 @@ export component AppWindow inherits Window {
     in property <[CodeRow]> rows;
     in property <int> seconds-left: 30;
     in property <string> version;
-    in-out property <int> page: 0; // 0 codes, 1 add, 2 settings
+    in-out property <int> page: 0; // 0 codes, 1 add, 2 settings, 3 setup, 4 locked, 5 key lost
     in-out property <string> add-error;
     in-out property <string> toast;
     in-out property <bool> demo: false;
     in-out property <bool> hide-codes: false;
     in-out property <int> revealed: -1;
     in-out property <int> theme: 0; // 0 system, 1 light, 2 dark
-    in-out property <string> check-result;
+    in-out property <string> status; // setup/unlock outcome shown on those screens
+    in-out property <bool> busy; // a system prompt is open
+    in-out property <bool> confirm-start-over;
 
     callback add-uri(string);
     callback copy(int);
     callback demo-toggled(bool);
     callback scan();
-    callback check-vault-key();
+    callback setup();
+    callback unlock();
+    callback lock();
+    callback start-over();
+    callback restore();
+    callback prompt-done(); // a system prompt answered (the result waits in the app's mailbox)
 
     changed theme => {
         Palette.color-scheme = theme == 1 ? ColorScheme.light : theme == 2 ? ColorScheme.dark : ColorScheme.unknown;
@@ -171,6 +178,10 @@ export component AppWindow inherits Window {
                         root.add-error = "";
                         root.page = 1;
                     }
+                }
+                TextButton {
+                    text: "Lock";
+                    clicked => { root.lock(); }
                 }
                 TextButton {
                     text: "Settings";
@@ -356,36 +367,6 @@ export component AppWindow inherits Window {
                             toggled => { root.demo-toggled(self.checked); }
                         }
                     }
-                    // Temporary (M1-S2): checks the hardware-backed vault key on the device.
-                    Rectangle {
-                        background: Tokens.surface;
-                        VerticalLayout {
-                            padding: 16px;
-                            spacing: 8px;
-                            Text {
-                                text: "Developer check";
-                                color: Tokens.text;
-                                font-weight: 600;
-                            }
-                            Text {
-                                text: "Creates the vault key in the device's keystore, then seals and opens a test secret. You'll be asked to authenticate twice.";
-                                color: Tokens.muted;
-                                font-size: 13px;
-                                wrap: word-wrap;
-                            }
-                            PrimaryButton {
-                                text: "Test the vault key";
-                                secondary: true;
-                                clicked => { root.check-vault-key(); }
-                            }
-                            if root.check-result != "": Text {
-                                text: root.check-result;
-                                color: Tokens.text;
-                                wrap: word-wrap;
-                                accessible-role: text;
-                            }
-                        }
-                    }
                     Rectangle {
                         background: Tokens.surface;
                         VerticalLayout {
@@ -400,6 +381,123 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // Setup (first start): create the vault.
+        if root.page == 3: VerticalLayout {
+            alignment: center;
+            padding: 32px;
+            spacing: 16px;
+            Text {
+                text: "Your codes, protected";
+                font-size: 22px;
+                font-weight: 700;
+                color: Tokens.text;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            Text {
+                text: "Halite keeps your two-factor codes in an encrypted vault on this device. Opening it needs your fingerprint, face or screen-lock PIN.";
+                color: Tokens.muted;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            PrimaryButton {
+                text: root.busy ? "Waiting for confirmation…" : "Create my vault";
+                enabled: !root.busy;
+                clicked => { root.setup(); }
+            }
+            if root.status != "": Text {
+                text: root.status;
+                color: Tokens.bad;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                accessible-role: text;
+            }
+        }
+
+        // Locked: the system prompt opens the vault.
+        if root.page == 4: VerticalLayout {
+            alignment: center;
+            padding: 32px;
+            spacing: 16px;
+            Text {
+                text: "Halite is locked";
+                font-size: 22px;
+                font-weight: 700;
+                color: Tokens.text;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: "Unlock with your fingerprint, face or screen-lock PIN.";
+                color: Tokens.muted;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            PrimaryButton {
+                text: root.busy ? "Waiting for confirmation…" : "Unlock";
+                enabled: !root.busy;
+                clicked => { root.unlock(); }
+            }
+            if root.status != "": Text {
+                text: root.status;
+                color: Tokens.bad;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                accessible-role: text;
+            }
+        }
+
+        // Key lost: new biometrics were enrolled, or the screen lock was removed.
+        if root.page == 5: VerticalLayout {
+            alignment: center;
+            padding: 32px;
+            spacing: 16px;
+            Text {
+                text: "The vault can't be opened";
+                font-size: 22px;
+                font-weight: 700;
+                color: Tokens.text;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.status;
+                color: Tokens.muted;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                accessible-role: text;
+            }
+            PrimaryButton {
+                text: "Restore a backup";
+                clicked => { root.restore(); }
+            }
+            if !root.confirm-start-over: PrimaryButton {
+                text: "Start over";
+                secondary: true;
+                clicked => { root.confirm-start-over = true; }
+            }
+            if root.confirm-start-over: VerticalLayout {
+                spacing: 8px;
+                Text {
+                    text: "This deletes the vault and its accounts on this device. Only a backup can bring them back.";
+                    color: Tokens.bad;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                PrimaryButton {
+                    text: "Delete and start over";
+                    clicked => {
+                        root.confirm-start-over = false;
+                        root.start-over();
+                    }
+                }
+                PrimaryButton {
+                    text: "Keep it";
+                    secondary: true;
+                    clicked => { root.confirm-start-over = false; }
                 }
             }
         }

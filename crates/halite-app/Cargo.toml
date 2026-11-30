@@ -31,6 +31,9 @@ slint = { workspace = true, features = ["std", "compat-1-2", "backend-android-ac
 [build-dependencies]
 slint-build.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints.rust]
 # `deny`, not the workspace's `forbid`: Android's entry point needs #[unsafe(no_mangle)],
 # allowed there with the reason. JNI lives in halite-app-platform.

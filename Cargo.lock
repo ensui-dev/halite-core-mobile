@@ -1725,6 +1725,7 @@ dependencies = [
  "halite-app-platform",
  "slint",
  "slint-build",
+ "tempfile",
 ]
 
 [[package]]
