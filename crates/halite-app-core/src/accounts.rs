@@ -93,6 +93,32 @@ impl fmt::Display for AddError {
 
 impl std::error::Error for AddError {}
 
+/// Why an account couldn't be renamed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EditError {
+    /// The account no longer exists.
+    Gone,
+    /// The account name is empty.
+    EmptyName,
+    /// A name is longer than the vault allows.
+    TooLong,
+    /// Another account already has these names and secret.
+    Duplicate,
+}
+
+impl fmt::Display for EditError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Gone => f.write_str("This account no longer exists."),
+            Self::EmptyName => f.write_str("The account name can't be empty."),
+            Self::TooLong => f.write_str("That name is too long."),
+            Self::Duplicate => f.write_str("Another account already has these names."),
+        }
+    }
+}
+
+impl std::error::Error for EditError {}
+
 impl Accounts {
     /// The accounts.
     #[must_use]
@@ -120,6 +146,48 @@ impl Accounts {
         self.next_id += 1;
         self.items.push(Account { id: self.next_id, issuer: a.issuer, account: a.account, secret: a.secret });
         Ok(self.next_id)
+    }
+
+    /// Renames an account (issuer and account name; the secret stays). Names are trimmed;
+    /// the account name can't be empty.
+    ///
+    /// # Errors
+    /// [`EditError`] when the account is gone, the name is empty or too long, or another
+    /// account would become identical.
+    pub fn edit(&mut self, id: u64, issuer: &str, account: &str) -> Result<(), EditError> {
+        let (issuer, account) = (issuer.trim(), account.trim());
+        if account.is_empty() {
+            return Err(EditError::EmptyName);
+        }
+        if issuer.len() > crate::vault::MAX_TEXT || account.len() > crate::vault::MAX_TEXT {
+            return Err(EditError::TooLong);
+        }
+        let pos = self.items.iter().position(|a| a.id == id).ok_or(EditError::Gone)?;
+        let secret = &self.items[pos].secret;
+        if self
+            .items
+            .iter()
+            .any(|x| x.id != id && x.issuer == issuer && x.account == account && *x.secret == **secret)
+        {
+            return Err(EditError::Duplicate);
+        }
+        let item = &mut self.items[pos];
+        issuer.clone_into(&mut item.issuer);
+        account.clone_into(&mut item.account);
+        Ok(())
+    }
+
+    /// The accounts whose issuer or name contains `query` (case-insensitive); all of them
+    /// for an empty query.
+    #[must_use]
+    pub fn matching(&self, query: &str) -> Vec<&Account> {
+        let q = query.trim().to_lowercase();
+        self.items
+            .iter()
+            .filter(|a| {
+                q.is_empty() || a.issuer.to_lowercase().contains(&q) || a.account.to_lowercase().contains(&q)
+            })
+            .collect()
     }
 
     /// Removes an account; whether it was there.
@@ -196,5 +264,29 @@ mod tests {
         assert!(list.remove(id) && !list.remove(id));
         assert_eq!(Accounts::demo(200).items().len(), 200);
         assert_eq!(Accounts::demo(3).items()[1].title(), "Forgejo");
+    }
+
+    #[test]
+    fn edit_and_search() {
+        let mut list = Accounts::default();
+        let a = list.add_uri("otpauth://totp/ACME:jane?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP").unwrap();
+        let b = list.add_uri("otpauth://totp/Forgejo:jane?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ").unwrap();
+        let before = list.items()[0].code_at(1_800_000_000);
+        list.edit(a, "  ACME Corp ", " jane@acme ").unwrap();
+        assert_eq!(
+            (list.items()[0].issuer.as_str(), list.items()[0].account.as_str()),
+            ("ACME Corp", "jane@acme")
+        );
+        assert_eq!(list.items()[0].code_at(1_800_000_000), before, "renaming keeps the secret");
+        assert_eq!(list.edit(a, "x", "  "), Err(EditError::EmptyName));
+        assert_eq!(list.edit(99, "x", "y"), Err(EditError::Gone));
+        assert_eq!(list.edit(a, &"x".repeat(2000), "y"), Err(EditError::TooLong));
+        assert!(list.edit(b, "ACME Corp", "jane@acme").is_ok(), "same names, different secret: allowed");
+        assert_eq!(list.matching("").len(), 2);
+        assert_eq!(list.matching("acme").len(), 2);
+        list.edit(b, "Forgejo", "jane").unwrap();
+        assert_eq!(list.matching("FORGE").iter().map(|x| x.id).collect::<Vec<_>>(), vec![b]);
+        assert_eq!(list.matching("@acme").len(), 1, "searches the account name too");
+        assert_eq!(list.matching("nothing").len(), 0);
     }
 }

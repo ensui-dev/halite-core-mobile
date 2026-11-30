@@ -145,6 +145,24 @@ impl Android {
         })
     }
 
+    pub fn paste_text(&self) -> Result<Option<String>, Error> {
+        self.with_env(|env, class, activity| {
+            let s = env
+                .call_static_method(
+                    class,
+                    "pasteText",
+                    "(Landroid/app/Activity;)Ljava/lang/String;",
+                    &[JValue::Object(activity)],
+                )?
+                .l()?;
+            if s.is_null() {
+                return Ok(None);
+            }
+            let text: String = env.get_string(&JString::from(s))?.into();
+            Ok(Some(text).filter(|t| !t.is_empty()))
+        })
+    }
+
     pub fn set_secure(&self, on: bool) -> Result<(), Error> {
         self.with_env(|env, class, activity| {
             env.call_static_method(

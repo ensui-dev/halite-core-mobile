@@ -11,7 +11,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use halite_app_core::vault::{self, Store};
-use halite_app_core::{Accounts, AddError, DataKey, VaultError};
+use halite_app_core::{Accounts, AddError, DataKey, EditError, VaultError};
 use halite_app_platform::{AuthError, Availability, Platform, Prompt};
 
 /// Where the session is.
@@ -38,6 +38,8 @@ pub enum SessionError {
     Platform(String),
     /// Adding an account was refused.
     Add(AddError),
+    /// Renaming an account was refused.
+    Edit(EditError),
     /// The step needs an unlocked vault.
     NotUnlocked,
 }
@@ -50,6 +52,7 @@ impl fmt::Display for SessionError {
             Self::NoScreenLock => f.write_str("Set a screen lock (PIN, pattern or password) on this device first: Halite keeps your codes behind it."),
             Self::Platform(e) => write!(f, "Something went wrong on this device: {e}"),
             Self::Add(e) => e.fmt(f),
+            Self::Edit(e) => e.fmt(f),
             Self::NotUnlocked => f.write_str("Unlock the vault first."),
         }
     }
@@ -203,18 +206,43 @@ impl Session {
         self.open = None;
     }
 
+    /// Changes the accounts and saves the vault, all or nothing: the change is made on a
+    /// copy, which replaces the accounts only once it's safely on disk.
+    fn change<T>(
+        &mut self,
+        f: impl FnOnce(&mut Accounts) -> Result<T, SessionError>,
+    ) -> Result<T, SessionError> {
+        let open = self.open.as_mut().ok_or(SessionError::NotUnlocked)?;
+        let mut next = open.accounts.clone();
+        let out = f(&mut next)?;
+        let file = vault::seal(&open.key, &next).map_err(SessionError::Vault)?;
+        self.store.save(None, &file).map_err(SessionError::Vault)?;
+        open.accounts = next;
+        Ok(out)
+    }
+
     /// Adds an account from an `otpauth://` link and saves the vault.
     ///
     /// # Errors
     /// Locked, the link is refused, or saving failed (then nothing changes).
     pub fn add_uri(&mut self, uri: &str) -> Result<u64, SessionError> {
-        let open = self.open.as_mut().ok_or(SessionError::NotUnlocked)?;
-        let mut next = open.accounts.clone();
-        let id = next.add_uri(uri).map_err(SessionError::Add)?;
-        let file = vault::seal(&open.key, &next).map_err(SessionError::Vault)?;
-        self.store.save(None, &file).map_err(SessionError::Vault)?;
-        open.accounts = next;
-        Ok(id)
+        self.change(|a| a.add_uri(uri).map_err(SessionError::Add))
+    }
+
+    /// Renames an account and saves the vault.
+    ///
+    /// # Errors
+    /// Locked, the names are refused, or saving failed (then nothing changes).
+    pub fn edit(&mut self, id: u64, issuer: &str, account: &str) -> Result<(), SessionError> {
+        self.change(|a| a.edit(id, issuer, account).map_err(SessionError::Edit))
+    }
+
+    /// Deletes an account (after the user confirmed) and saves the vault.
+    ///
+    /// # Errors
+    /// Locked, the account is gone, or saving failed (then nothing changes).
+    pub fn remove(&mut self, id: u64) -> Result<(), SessionError> {
+        self.change(|a| if a.remove(id) { Ok(()) } else { Err(SessionError::Edit(EditError::Gone)) })
     }
 
     /// Starts over: deletes the vault files and the keystore key (the accounts are gone
@@ -275,6 +303,28 @@ mod tests {
         assert_eq!((accounts.items().len(), accounts.items()[0].issuer.as_str()), (1, "ACME"));
         let raw = std::fs::read(dir.path().join("vault/vault.hal")).unwrap();
         assert!(!raw.windows(4).any(|w| w == b"ACME"), "the file holds no plaintext");
+    }
+
+    #[test]
+    fn edits_and_deletions_are_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let platform = Arc::new(Platform::desktop());
+        let mut s = session(dir.path(), platform.clone());
+        let created = wait(|d| s.begin_setup(d).unwrap()).unwrap();
+        s.finish_setup(created).unwrap();
+        let id = s.add_uri(URI).unwrap();
+        let other = s.add_uri("otpauth://totp/Forgejo:jane?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ").unwrap();
+        s.edit(id, "ACME Corp", "jane@acme").unwrap();
+        assert_eq!(s.edit(id, "x", " "), Err(SessionError::Edit(EditError::EmptyName)));
+        s.remove(other).unwrap();
+        assert_eq!(s.remove(other), Err(SessionError::Edit(EditError::Gone)));
+        s.lock();
+        let mut again = session(dir.path(), platform);
+        let key = wait(|d| again.begin_unlock(d).unwrap()).unwrap();
+        again.finish_unlock(key).unwrap();
+        let items = again.accounts().unwrap().items();
+        assert_eq!(items.len(), 1);
+        assert_eq!((items[0].issuer.as_str(), items[0].account.as_str()), ("ACME Corp", "jane@acme"));
     }
 
     #[test]

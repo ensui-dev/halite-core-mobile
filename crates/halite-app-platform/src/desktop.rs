@@ -48,6 +48,12 @@ impl Desktop {
         cb.set_text(text).map_err(|e| Error(e.to_string()))
     }
 
+    #[allow(clippy::unused_self)] // Same shape as on Android.
+    pub fn paste_text(&self) -> Result<Option<String>, Error> {
+        let mut cb = arboard::Clipboard::new().map_err(|e| Error(e.to_string()))?;
+        Ok(cb.get_text().ok().filter(|t| !t.is_empty()))
+    }
+
     #[allow(clippy::unused_self, clippy::unnecessary_wraps)] // Same shape as on Android.
     pub fn set_secure(&self, _on: bool) -> Result<(), Error> {
         Ok(())
