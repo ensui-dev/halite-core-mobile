@@ -4,6 +4,7 @@
 use std::fmt;
 
 use halite_auth::totp;
+use zeroize::Zeroizing;
 
 use crate::otpauth::{self, OtpAuth, ParseError};
 
@@ -16,7 +17,8 @@ pub struct Account {
     pub issuer: String,
     /// The account name at that service.
     pub account: String,
-    secret: Vec<u8>,
+    /// Wiped from memory when the account is dropped.
+    secret: Zeroizing<Vec<u8>>,
 }
 
 impl fmt::Debug for Account {
@@ -45,6 +47,11 @@ impl Account {
     #[must_use]
     pub fn title(&self) -> &str {
         if self.issuer.is_empty() { &self.account } else { &self.issuer }
+    }
+
+    /// The shared secret, for the vault's serialisation only.
+    pub(crate) fn secret(&self) -> &[u8] {
+        &self.secret
     }
 
     /// The code at `unix_time`.
@@ -106,7 +113,8 @@ impl Accounts {
     /// # Errors
     /// [`AddError::Duplicate`] when it's already there.
     pub fn add(&mut self, a: OtpAuth) -> Result<u64, AddError> {
-        if self.items.iter().any(|x| x.issuer == a.issuer && x.account == a.account && x.secret == a.secret) {
+        if self.items.iter().any(|x| x.issuer == a.issuer && x.account == a.account && *x.secret == *a.secret)
+        {
             return Err(AddError::Duplicate);
         }
         self.next_id += 1;
@@ -137,7 +145,7 @@ impl Accounts {
             let _ = list.add(OtpAuth {
                 issuer,
                 account: format!("user{i}@example.net"),
-                secret: secret.to_vec(),
+                secret: secret.to_vec().into(),
             });
         }
         list
@@ -162,7 +170,7 @@ mod tests {
             .add(OtpAuth {
                 issuer: "RFC".into(),
                 account: "test".into(),
-                secret: b"12345678901234567890".to_vec(),
+                secret: b"12345678901234567890".to_vec().into(),
             })
             .unwrap();
         let a = &list.items()[0];

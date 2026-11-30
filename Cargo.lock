@@ -1732,6 +1732,9 @@ name = "halite-app-core"
 version = "0.1.0"
 dependencies = [
  "halite-auth",
+ "ring",
+ "tempfile",
+ "zeroize",
 ]
 
 [[package]]

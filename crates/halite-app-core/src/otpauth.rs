@@ -7,6 +7,7 @@
 use std::fmt;
 
 use halite_auth::totp;
+use zeroize::Zeroizing;
 
 /// Shortest secret accepted, in bytes (80 bits; some services still issue these).
 pub const MIN_SECRET_BYTES: usize = 10;
@@ -18,8 +19,8 @@ pub struct OtpAuth {
     pub issuer: String,
     /// The account name at that service (an email address, a login…).
     pub account: String,
-    /// The shared secret.
-    pub secret: Vec<u8>,
+    /// The shared secret (wiped from memory when dropped).
+    pub secret: Zeroizing<Vec<u8>>,
 }
 
 impl fmt::Debug for OtpAuth {
@@ -140,7 +141,7 @@ pub fn parse(uri: &str) -> Result<OtpAuth, ParseError> {
     }
     // The issuer parameter wins over the label prefix (Key URI Format).
     let issuer = issuer.filter(|i| !i.is_empty()).unwrap_or(label_issuer);
-    Ok(OtpAuth { issuer, account, secret })
+    Ok(OtpAuth { issuer, account, secret: Zeroizing::new(secret) })
 }
 
 #[cfg(test)]
