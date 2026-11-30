@@ -1722,7 +1722,7 @@ name = "halite-app"
 version = "0.1.0"
 dependencies = [
  "halite-app-core",
- "jni 0.21.1",
+ "halite-app-platform",
  "slint",
  "slint-build",
 ]
@@ -1732,6 +1732,15 @@ name = "halite-app-core"
 version = "0.1.0"
 dependencies = [
  "halite-auth",
+]
+
+[[package]]
+name = "halite-app-platform"
+version = "0.1.0"
+dependencies = [
+ "android-activity 0.6.1",
+ "arboard",
+ "jni 0.21.1",
 ]
 
 [[package]]

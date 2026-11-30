@@ -1,0 +1,94 @@
+//! The desktop stand-in (development and tests). There is no keystore on the desktop: the
+//! "key" is a number in memory and "sealing" only scrambles and checksums, so tests can
+//! see tampering and key replacement behave like on a phone. It protects nothing; the
+//! app never stores real secrets this way.
+
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::{AuthError, Availability, Done, Error, Prompt};
+
+#[derive(Default)]
+pub struct Desktop {
+    key: Mutex<Option<u64>>,
+}
+
+static NEXT: AtomicU64 = AtomicU64::new(1);
+
+fn mix(mut x: u64) -> u64 {
+    // splitmix64: a fixed scramble, not cryptography.
+    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
+}
+
+fn scramble(key: u64, data: &[u8]) -> Vec<u8> {
+    data.iter().enumerate().map(|(i, b)| b ^ mix(key ^ i as u64).to_le_bytes()[i % 8]).collect()
+}
+
+fn checksum(key: u64, data: &[u8]) -> u64 {
+    data.iter().fold(mix(key), |h, b| mix(h ^ u64::from(*b)))
+}
+
+impl Desktop {
+    #[allow(clippy::unused_self)] // Same shape as on Android.
+    pub fn copy_sensitive(&self, text: &str) -> Result<(), Error> {
+        let mut cb = arboard::Clipboard::new().map_err(|e| Error(e.to_string()))?;
+        cb.set_text(text).map_err(|e| Error(e.to_string()))
+    }
+
+    #[allow(clippy::unused_self, clippy::unnecessary_wraps)] // Same shape as on Android.
+    pub fn set_secure(&self, _on: bool) -> Result<(), Error> {
+        Ok(())
+    }
+
+    #[allow(clippy::unused_self, clippy::unnecessary_wraps)]
+    pub fn availability(&self) -> Result<Availability, Error> {
+        Ok(Availability::Ready)
+    }
+
+    pub fn key_exists(&self) -> Result<bool, Error> {
+        Ok(self.key.lock().map_err(|e| Error(e.to_string()))?.is_some())
+    }
+
+    pub fn create_key(&self) -> Result<bool, Error> {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+        #[allow(clippy::cast_possible_truncation)] // Only the low bits matter here.
+        let key = mix(nanos as u64 ^ NEXT.fetch_add(1, Ordering::Relaxed));
+        *self.key.lock().map_err(|e| Error(e.to_string()))? = Some(key);
+        Ok(false)
+    }
+
+    pub fn delete_key(&self) -> Result<(), Error> {
+        *self.key.lock().map_err(|e| Error(e.to_string()))? = None;
+        Ok(())
+    }
+
+    fn current(&self) -> Result<u64, AuthError> {
+        self.key.lock().map_err(|e| AuthError::Failed(e.to_string()))?.ok_or(AuthError::NoKey)
+    }
+
+    pub fn seal(&self, plaintext: &[u8], _prompt: Prompt<'_>, done: Done) {
+        done(self.current().map(|key| {
+            let mut out = scramble(key, plaintext);
+            out.extend_from_slice(&checksum(key, plaintext).to_le_bytes());
+            out
+        }));
+    }
+
+    pub fn open(&self, sealed: &[u8], _prompt: Prompt<'_>, done: Done) {
+        done(self.current().and_then(|key| {
+            let Some(split) = sealed.len().checked_sub(8) else {
+                return Err(AuthError::Failed("the sealed data is damaged".into()));
+            };
+            let plain = scramble(key, &sealed[..split]);
+            if sealed[split..] == checksum(key, &plain).to_le_bytes() {
+                Ok(plain)
+            } else {
+                Err(AuthError::Failed("the sealed data is damaged or was sealed with another key".into()))
+            }
+        }));
+    }
+}
