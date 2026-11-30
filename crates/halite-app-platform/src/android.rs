@@ -238,6 +238,64 @@ impl Android {
         }
     }
 
+    /// Registers `done` and runs `call` with its request id; if the call fails, answers
+    /// `done` with the error at once.
+    fn pending_call(
+        &self,
+        done: Done,
+        call: impl FnOnce(&mut JNIEnv<'_>, &JClass<'_>, &JObject<'_>, jlong) -> jni::errors::Result<()>,
+    ) {
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        if let Ok(mut p) = pending().lock() {
+            p.insert(id, done);
+        }
+        if let Err(e) = self.with_env(|env, class, activity| call(env, class, activity, id))
+            && let Some(done) = pending().lock().ok().and_then(|mut p| p.remove(&id))
+        {
+            done(Err(AuthError::Failed(e.0)));
+        }
+    }
+
+    pub fn save_document(&self, name: &str, bytes: &[u8], done: Done) {
+        self.pending_call(done, |env, class, activity, id| {
+            let name = env.new_string(name)?;
+            let data = env.byte_array_from_slice(bytes)?;
+            env.call_static_method(
+                class,
+                "saveDocument",
+                "(Landroid/app/Activity;JLjava/lang/String;[B)V",
+                &[JValue::Object(activity), JValue::Long(id), JValue::Object(&name), JValue::Object(&data)],
+            )?;
+            Ok(())
+        });
+    }
+
+    pub fn open_document(&self, done: Done) {
+        self.pending_call(done, |env, class, activity, id| {
+            env.call_static_method(
+                class,
+                "openDocument",
+                "(Landroid/app/Activity;J)V",
+                &[JValue::Object(activity), JValue::Long(id)],
+            )?;
+            Ok(())
+        });
+    }
+
+    pub fn share_file(&self, name: &str, bytes: &[u8]) -> Result<(), Error> {
+        self.with_env(|env, class, activity| {
+            let name = env.new_string(name)?;
+            let data = env.byte_array_from_slice(bytes)?;
+            env.call_static_method(
+                class,
+                "shareFile",
+                "(Landroid/app/Activity;Ljava/lang/String;[B)V",
+                &[JValue::Object(activity), JValue::Object(&name), JValue::Object(&data)],
+            )?;
+            Ok(())
+        })
+    }
+
     pub fn seal(&self, plaintext: &[u8], prompt: Prompt<'_>, done: Done) {
         self.prompt("encrypt", plaintext, prompt, done);
     }

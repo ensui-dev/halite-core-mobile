@@ -48,6 +48,52 @@ impl Desktop {
         cb.set_text(text).map_err(|e| Error(e.to_string()))
     }
 
+    /// Where the stand-in saves and finds "documents": next to its key file, else a temp dir.
+    fn files_dir(&self) -> std::path::PathBuf {
+        self.file
+            .as_ref()
+            .and_then(|f| f.parent())
+            .map_or_else(std::env::temp_dir, std::path::Path::to_path_buf)
+            .join("backups")
+    }
+
+    pub fn save_document(&self, name: &str, bytes: &[u8], done: Done) {
+        let dir = self.files_dir();
+        let safe: String = name
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || ".-_".contains(c) { c } else { '_' })
+            .collect();
+        let result = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(dir.join(safe), bytes));
+        done(result.map(|()| Vec::new()).map_err(|e| AuthError::Failed(e.to_string())));
+    }
+
+    pub fn open_document(&self, done: Done) {
+        // The newest file in the stand-in's folder.
+        let newest = std::fs::read_dir(self.files_dir())
+            .ok()
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+            .max_by_key(|(t, _)| *t)
+            .map(|(_, p)| p);
+        done(match newest {
+            Some(p) => std::fs::read(p).map_err(|e| AuthError::Failed(e.to_string())),
+            None => Err(AuthError::Cancelled),
+        });
+    }
+
+    pub fn share_file(&self, name: &str, bytes: &[u8]) -> Result<(), Error> {
+        let dir = self.files_dir();
+        let safe: String = name
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || ".-_".contains(c) { c } else { '_' })
+            .collect();
+        std::fs::create_dir_all(&dir)
+            .and_then(|()| std::fs::write(dir.join(safe), bytes))
+            .map_err(|e| Error(e.to_string()))
+    }
+
     #[allow(clippy::unused_self)] // Same shape as on Android.
     pub fn paste_text(&self) -> Result<Option<String>, Error> {
         let mut cb = arboard::Clipboard::new().map_err(|e| Error(e.to_string()))?;

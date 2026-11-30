@@ -138,7 +138,7 @@ export component AppWindow inherits Window {
     in property <[CodeRow]> rows;
     in property <int> seconds-left: 30;
     in property <string> version;
-    in-out property <int> page: 0; // 0 codes, 1 add, 2 settings, 3 setup, 4 locked, 5 key lost, 6 edit
+    in-out property <int> page: 0; // 0 codes, 1 add, 2 settings, 3 setup, 4 locked, 5 key lost, 6 edit, 7 backup, 8 restore
     in-out property <string> add-error;
     in-out property <string> toast;
     in-out property <bool> demo: false;
@@ -156,6 +156,14 @@ export component AppWindow inherits Window {
     in-out property <string> edit-account;
     in-out property <string> edit-error;
     in-out property <bool> confirm-delete;
+    in-out property <string> backup-pass;
+    in-out property <string> backup-pass2;
+    in-out property <string> backup-error;
+    in-out property <bool> backup-required; // the first backup: can't be skipped
+    in property <bool> backup-stale; // accounts changed since the last backup
+    in-out property <string> restore-pass;
+    in-out property <string> restore-error;
+    in-out property <bool> restore-file-chosen;
 
     callback add-uri(string);
     callback copy(int);
@@ -165,13 +173,18 @@ export component AppWindow inherits Window {
     callback unlock();
     callback lock();
     callback start-over();
-    callback restore();
     callback prompt-done();
     callback search-changed(string);
     callback open-editor(int);
     callback save-edit();
     callback delete-account();
-    callback paste(); // a system prompt answered (the result waits in the app's mailbox)
+    callback paste();
+    callback open-backup();
+    callback backup-save();
+    callback backup-share();
+    callback open-restore();
+    callback choose-restore-file();
+    callback restore-now(); // a system prompt answered (the result waits in the app's mailbox)
 
     changed theme => {
         Palette.color-scheme = theme == 1 ? ColorScheme.light : theme == 2 ? ColorScheme.dark : ColorScheme.unknown;
@@ -240,6 +253,24 @@ export component AppWindow inherits Window {
                     clicked => {
                         root.add-error = "";
                         root.page = 1;
+                    }
+                }
+            }
+            if root.backup-stale: Rectangle {
+                background: Tokens.accent-soft;
+                HorizontalLayout {
+                    padding: 12px;
+                    spacing: 8px;
+                    Text {
+                        text: "Some accounts aren't in your backup yet.";
+                        color: Tokens.text;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    TextButton {
+                        text: "Back up";
+                        clicked => { root.open-backup(); }
                     }
                 }
             }
@@ -412,6 +443,14 @@ export component AppWindow inherits Window {
                             toggled => { root.demo-toggled(self.checked); }
                         }
                     }
+                    SettingRow {
+                        label: "Backup";
+                        hint: root.backup-stale ? "Some accounts aren't in your backup yet." : "An encrypted copy of your accounts, protected by a passphrase.";
+                        TextButton {
+                            text: "Back up now";
+                            clicked => { root.open-backup(); }
+                        }
+                    }
                     Rectangle {
                         background: Tokens.surface;
                         VerticalLayout {
@@ -453,6 +492,12 @@ export component AppWindow inherits Window {
                 text: root.busy ? "Waiting for confirmation…" : "Create my vault";
                 enabled: !root.busy;
                 clicked => { root.setup(); }
+            }
+            PrimaryButton {
+                text: "Restore a backup";
+                secondary: true;
+                enabled: !root.busy;
+                clicked => { root.open-restore(); }
             }
             if root.status != "": Text {
                 text: root.status;
@@ -517,7 +562,7 @@ export component AppWindow inherits Window {
             }
             PrimaryButton {
                 text: "Restore a backup";
-                clicked => { root.restore(); }
+                clicked => { root.open-restore(); }
             }
             if !root.confirm-start-over: PrimaryButton {
                 text: "Start over";
@@ -619,6 +664,112 @@ export component AppWindow inherits Window {
                         secondary: true;
                         clicked => { root.confirm-delete = false; }
                     }
+                }
+            }
+        }
+
+        // Back up: an encrypted copy, protected by a passphrase.
+        if root.page == 7: VerticalLayout {
+            TopBar {
+                title: "Back up your accounts";
+                if !root.backup-required: TextButton {
+                    text: "Cancel";
+                    clicked => {
+                        root.backup-pass = "";
+                        root.backup-pass2 = "";
+                        root.page = 0;
+                    }
+                }
+            }
+            VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+                alignment: start;
+                Text {
+                    text: root.backup-required
+                        ? "Before you go on, save a backup. If fingerprints or faces are added to this phone, or its screen lock is removed, the vault can only come back from a backup."
+                        : "Saves an encrypted copy of your accounts. Keep it somewhere other than this phone.";
+                    color: Tokens.muted;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: "Choose a passphrase (12 characters or more; a few words work well). You'll need it to restore: Halite can't recover it.";
+                    color: Tokens.text;
+                    wrap: word-wrap;
+                }
+                LineEdit {
+                    text <=> root.backup-pass;
+                    input-type: password;
+                    placeholder-text: "Passphrase";
+                    accessible-label: "Backup passphrase";
+                }
+                LineEdit {
+                    text <=> root.backup-pass2;
+                    input-type: password;
+                    placeholder-text: "Passphrase again";
+                    accessible-label: "Backup passphrase again";
+                }
+                if root.backup-error != "": Text {
+                    text: root.backup-error;
+                    color: Tokens.bad;
+                    wrap: word-wrap;
+                    accessible-role: text;
+                }
+                PrimaryButton {
+                    text: root.busy ? "Encrypting…" : "Save to a file";
+                    enabled: !root.busy && root.backup-pass != "";
+                    clicked => { root.backup-save(); }
+                }
+                PrimaryButton {
+                    text: "Share…";
+                    secondary: true;
+                    enabled: !root.busy && root.backup-pass != "";
+                    clicked => { root.backup-share(); }
+                }
+            }
+        }
+
+        // Restore: a backup file and its passphrase.
+        if root.page == 8: VerticalLayout {
+            TopBar {
+                title: "Restore a backup";
+                TextButton {
+                    text: "Cancel";
+                    clicked => { root.restore-pass = ""; root.restore-file-chosen = false; root.lock(); }
+                }
+            }
+            VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+                alignment: start;
+                Text {
+                    text: "Choose the backup file you saved, then enter its passphrase. The accounts go into a new vault on this phone.";
+                    color: Tokens.muted;
+                    wrap: word-wrap;
+                }
+                PrimaryButton {
+                    text: root.restore-file-chosen ? "Backup file chosen ✓ (choose another)" : "Choose backup file";
+                    secondary: root.restore-file-chosen;
+                    enabled: !root.busy;
+                    clicked => { root.choose-restore-file(); }
+                }
+                if root.restore-file-chosen: LineEdit {
+                    text <=> root.restore-pass;
+                    input-type: password;
+                    placeholder-text: "Backup passphrase";
+                    accessible-label: "Backup passphrase";
+                    accepted => { root.restore-now(); }
+                }
+                if root.restore-error != "": Text {
+                    text: root.restore-error;
+                    color: Tokens.bad;
+                    wrap: word-wrap;
+                    accessible-role: text;
+                }
+                if root.restore-file-chosen: PrimaryButton {
+                    text: root.busy ? "Restoring…" : "Restore";
+                    enabled: !root.busy && root.restore-pass != "";
+                    clicked => { root.restore-now(); }
                 }
             }
         }

@@ -6,6 +6,8 @@ import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
 import android.os.CancellationSignal;
@@ -16,7 +18,14 @@ import android.security.keystore.KeyProperties;
 import android.security.keystore.StrongBoxUnavailableException;
 import android.view.WindowManager;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.util.HashMap;
+import java.util.Map;
 import java.security.KeyStore;
 import java.util.concurrent.Executor;
 
@@ -196,6 +205,111 @@ public final class Bridge {
             }
         };
         b.build().authenticate(new BiometricPrompt.CryptoObject(cipher), new CancellationSignal(), executor, callback);
+    }
+
+    // ---- Files: the system's file picker (save / open) and the share sheet. ----
+
+    /** Largest file read back from the picker (backups are small; this bounds memory). */
+    private static final int MAX_READ = 16 * 1024 * 1024;
+
+    private static final class PendingFile {
+        final long id;
+        final byte[] toWrite; // null when opening
+        PendingFile(long id, byte[] toWrite) {
+            this.id = id;
+            this.toWrite = toWrite;
+        }
+    }
+
+    private static final Map<Integer, PendingFile> PENDING_FILES = new HashMap<>();
+    private static int nextRequest = 0x4800;
+
+    private static synchronized int remember(long id, byte[] toWrite) {
+        int request = nextRequest++;
+        if (nextRequest > 0x7fff) nextRequest = 0x4800;
+        PENDING_FILES.put(request, new PendingFile(id, toWrite));
+        return request;
+    }
+
+    /** Asks the user where to save `bytes` (suggesting `name`); reports OK with no data. */
+    public static void saveDocument(Activity activity, long id, String name, byte[] bytes) {
+        int request = remember(id, bytes);
+        activity.runOnUiThread(() -> {
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/octet-stream")
+                    .putExtra(Intent.EXTRA_TITLE, name);
+            activity.startActivityForResult(i, request);
+        });
+    }
+
+    /** Asks the user for a file to open; reports OK with its bytes. */
+    public static void openDocument(Activity activity, long id) {
+        int request = remember(id, null);
+        activity.runOnUiThread(() -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*");
+            activity.startActivityForResult(i, request);
+        });
+    }
+
+    /** From HaliteActivity: finishes a save or open. */
+    static void onActivityResult(Activity activity, int request, int resultCode, Intent data) {
+        PendingFile p;
+        synchronized (Bridge.class) {
+            p = PENDING_FILES.remove(request);
+        }
+        if (p == null) return;
+        Uri uri = data == null ? null : data.getData();
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            nativeResult(p.id, CANCELLED, null, "Cancelled.");
+            return;
+        }
+        try {
+            if (p.toWrite != null) {
+                try (OutputStream out = activity.getContentResolver().openOutputStream(uri, "wt")) {
+                    if (out == null) throw new java.io.IOException("cannot write there");
+                    out.write(p.toWrite);
+                }
+                nativeResult(p.id, OK, new byte[0], null);
+            } else {
+                ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                try (InputStream in = activity.getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new java.io.IOException("cannot read it");
+                    byte[] chunk = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(chunk)) > 0) {
+                        if (buf.size() + n > MAX_READ) throw new java.io.IOException("the file is too large to be a backup");
+                        buf.write(chunk, 0, n);
+                    }
+                }
+                nativeResult(p.id, OK, buf.toByteArray(), null);
+            }
+        } catch (Exception e) {
+            nativeResult(p.id, FAILED, null, e.toString());
+        }
+    }
+
+    /**
+     * Hands `bytes` to another app through the share sheet, as a file named `name` that
+     * ShareProvider serves read-only to the chosen app. Earlier shared files are removed.
+     */
+    public static void shareFile(Activity activity, String name, byte[] bytes) throws Exception {
+        File dir = ShareProvider.dir(activity);
+        File[] old = dir.listFiles();
+        if (old != null) for (File f : old) f.delete();
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("cannot prepare the file");
+        String safe = name.replaceAll("[^A-Za-z0-9._-]", "_");
+        try (FileOutputStream out = new FileOutputStream(new File(dir, safe))) {
+            out.write(bytes);
+        }
+        Uri uri = new Uri.Builder().scheme("content").authority(ShareProvider.AUTHORITY).appendPath(safe).build();
+        Intent send = new Intent(Intent.ACTION_SEND)
+                .setType("application/octet-stream")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        activity.runOnUiThread(() -> activity.startActivity(Intent.createChooser(send, "Save your Halite backup")));
     }
 
     /** Copies text with the clip marked sensitive (Android 13+ shows no preview). */

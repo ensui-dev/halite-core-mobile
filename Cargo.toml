@@ -17,6 +17,7 @@ slint = { version = "1.19.1", default-features = false }
 slint-build = "1.19.1"
 jni = "0.21.1"
 ring = "0.17.14"
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
 zeroize = { version = "1.9.2", features = ["std"] }
 tempfile = "3"
 halite-auth = { git = "https://github.com/ensui-dev/halite-common", rev = "abd47b52fff67f2067c9628d38aaee82cdcf9f7f" }

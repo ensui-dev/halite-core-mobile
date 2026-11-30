@@ -2,9 +2,11 @@
 //! import, codes and the encrypted vault. No UI, no platform APIs, so it's tested on the desktop.
 
 pub mod accounts;
+pub mod backup;
 pub mod otpauth;
 pub mod vault;
 
 pub use accounts::{Account, Accounts, AddError, Code, EditError, unix_now};
+pub use backup::BackupError;
 pub use otpauth::{OtpAuth, ParseError};
 pub use vault::{DataKey, VaultError};

@@ -1732,6 +1732,7 @@ dependencies = [
 name = "halite-app-core"
 version = "0.1.0"
 dependencies = [
+ "argon2",
  "halite-auth",
  "ring",
  "tempfile",

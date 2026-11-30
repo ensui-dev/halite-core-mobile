@@ -124,8 +124,8 @@ fn put_bytes(out: &mut Vec<u8>, b: &[u8]) {
     out.extend_from_slice(b);
 }
 
-/// The plaintext contents (inside the encryption).
-fn serialise(accounts: &Accounts) -> Result<Zeroizing<Vec<u8>>, VaultError> {
+/// The plaintext contents (inside the encryption); also what backups hold.
+pub(crate) fn serialise(accounts: &Accounts) -> Result<Zeroizing<Vec<u8>>, VaultError> {
     let items = accounts.items();
     if items.len() > MAX_ACCOUNTS {
         return Err(VaultError::Malformed);
@@ -338,12 +338,49 @@ impl Store {
         write_atomic(&self.vault_path(), vault_file)
     }
 
+    fn marker(&self, name: &str) -> std::path::PathBuf {
+        self.dir.join(name)
+    }
+
+    /// Whether the accounts changed since the last backup.
+    #[must_use]
+    pub fn backup_pending(&self) -> bool {
+        self.marker(".backup-pending").is_file()
+    }
+
+    /// Whether any backup was ever made of this vault.
+    #[must_use]
+    pub fn backup_made(&self) -> bool {
+        self.marker(".backup-made").is_file()
+    }
+
+    /// Records that the accounts changed (`true`) or are all in a backup now (`false`).
+    ///
+    /// # Errors
+    /// [`VaultError::Io`].
+    pub fn set_backup_pending(&self, pending: bool) -> Result<(), VaultError> {
+        let io = |e: std::io::Error| VaultError::Io(e.to_string());
+        create_private_dir(&self.dir)?;
+        if pending {
+            fs::write(self.marker(".backup-pending"), b"").map_err(io)
+        } else {
+            fs::write(self.marker(".backup-made"), b"").map_err(io)?;
+            match fs::remove_file(self.marker(".backup-pending")) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(io(e)),
+            }
+        }
+    }
+
     /// Deletes both files (after the user confirmed: the accounts are gone unless backed up).
     ///
     /// # Errors
     /// [`VaultError::Io`].
     pub fn delete(&self) -> Result<(), VaultError> {
-        for p in [self.vault_path(), self.key_path()] {
+        for p in
+            [self.vault_path(), self.key_path(), self.marker(".backup-pending"), self.marker(".backup-made")]
+        {
             match fs::remove_file(&p) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}

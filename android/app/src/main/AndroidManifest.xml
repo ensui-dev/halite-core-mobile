@@ -11,9 +11,9 @@
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules">
-        <!-- The Rust app: NativeActivity loads libhalite_app.so (android-activity, Slint). -->
+        <!-- The Rust app: HaliteActivity (a NativeActivity) loads libhalite_app.so. -->
         <activity
-            android:name="android.app.NativeActivity"
+            android:name=".HaliteActivity"
             android:exported="true"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
             android:windowSoftInputMode="adjustResize"
@@ -24,5 +24,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Serves a shared backup file to the app the user picks (temporary grant only). -->
+        <provider
+            android:name=".ShareProvider"
+            android:authorities="dev.ensui.halite.share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>
