@@ -1,0 +1,261 @@
+//! UI tests: the real window and wiring on Slint's headless testing backend, driven the way
+//! a screen reader drives it (find a control by its accessible label, invoke its default
+//! action, set a field's value). The desktop platform stand-in answers the system prompts
+//! at once; the backup's Argon2id runs on its thread as in the app.
+//!
+//! There is no event loop here, so `invoke_from_event_loop` does nothing: the tests call
+//! `prompt-done` themselves (see [`settle`]), which is what the event loop would do.
+
+use std::cell::Cell;
+use std::path::Path;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use halite_app_platform::Platform;
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementRoot};
+use slint::ComponentHandle;
+
+use super::{
+    App, AppWindow, Lifecycle, PAGE_BACKUP, PAGE_CODES, PAGE_EDIT, PAGE_KEY_LOST, PAGE_LOCKED, PAGE_RESTORE,
+    PAGE_SETUP, build,
+};
+
+const GITHUB: &str = "otpauth://totp/GitHub:me@example.net?secret=JBSWY3DPEHPK3PXP&issuer=GitHub";
+const FORGE: &str = "otpauth://totp/Forge:ops@example.net?secret=KRSXG5CTMVRXEZLU&issuer=Forge";
+const PASSPHRASE: &str = "correct horse battery staple";
+
+/// The testing backend, once per test thread.
+fn init() {
+    thread_local!(static DONE: Cell<bool> = const { Cell::new(false) });
+    if !DONE.replace(true) {
+        i_slint_backend_testing::init_no_event_loop();
+    }
+}
+
+/// The app on a vault in `dir`, as if just launched.
+fn launch(dir: &Path) -> App {
+    init();
+    let app = build(
+        Platform::desktop_persistent(dir.join("keystore")),
+        dir.join("vault"),
+        &Rc::new(Lifecycle::default()),
+    )
+    .expect("the window builds");
+    app.window.window().set_size(slint::LogicalSize::new(400.0, 800.0));
+    app.window.show().expect("the window shows");
+    app
+}
+
+/// Every non-empty accessible label on screen.
+fn labels(app: &AppWindow) -> Vec<String> {
+    app.root_element()
+        .query_descendants()
+        .find_all()
+        .into_iter()
+        .filter_map(|e| e.accessible_label().map(|l| l.to_string()))
+        .filter(|l| !l.is_empty())
+        .collect()
+}
+
+fn find(app: &AppWindow, role: AccessibleRole, label: &str) -> ElementHandle {
+    ElementHandle::find_by_accessible_label(app, label)
+        .find(|e| e.accessible_role() == Some(role))
+        .unwrap_or_else(|| panic!("no {role:?} labelled {label:?} on screen; labels: {:?}", labels(app)))
+}
+
+/// Taps a button, as TalkBack's double tap does.
+fn tap(app: &AppWindow, label: &str) {
+    find(app, AccessibleRole::Button, label).invoke_accessible_default_action();
+}
+
+/// Types into a field, as a screen reader sets a value.
+fn type_into(app: &AppWindow, label: &str, text: &str) {
+    find(app, AccessibleRole::TextInput, label).set_accessible_value(text);
+}
+
+/// Hands answers waiting in the mailbox to the UI (the event loop's job) until `done`.
+fn settle(app: &AppWindow, done: impl Fn(&AppWindow) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(120);
+    loop {
+        app.invoke_prompt_done();
+        if done(app) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the UI didn't settle; page {}, labels: {:?}",
+            app.get_page(),
+            labels(app)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn on_page(page: i32) -> impl Fn(&AppWindow) -> bool {
+    move |app| app.get_page() == page
+}
+
+fn has_label_starting(app: &AppWindow, prefix: &str) -> bool {
+    labels(app).iter().any(|l| l.starts_with(prefix))
+}
+
+/// First start to an unlocked vault with GitHub in it and the required backup saved.
+fn set_up_with_backup(dir: &Path) -> App {
+    let app = launch(dir);
+    let w = &app.window;
+    assert_eq!(w.get_page(), PAGE_SETUP);
+    tap(w, "Create my vault");
+    settle(w, on_page(PAGE_CODES));
+    tap(w, "Add an account");
+    type_into(w, "Setup link", GITHUB);
+    tap(w, "Add account");
+    assert_eq!(w.get_page(), PAGE_BACKUP);
+    type_into(w, "Backup passphrase", PASSPHRASE);
+    type_into(w, "Backup passphrase again", PASSPHRASE);
+    tap(w, "Save to a file");
+    settle(w, on_page(PAGE_CODES));
+    app
+}
+
+#[test]
+fn first_start_creates_the_vault_and_requires_a_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = launch(dir.path());
+    let w = &app.window;
+
+    assert_eq!(w.get_page(), PAGE_SETUP);
+    let on_setup = labels(w);
+    assert!(on_setup.iter().any(|l| l == "Restore a backup"), "{on_setup:?}");
+
+    tap(w, "Create my vault");
+    settle(w, on_page(PAGE_CODES));
+    assert!(labels(w).iter().any(|l| l == "No accounts yet"));
+
+    tap(w, "Add an account");
+    type_into(w, "Setup link", GITHUB);
+    tap(w, "Add account");
+
+    // The first account: the backup page, and no way around it.
+    assert_eq!(w.get_page(), PAGE_BACKUP);
+    assert!(w.get_backup_required());
+    assert!(!labels(w).iter().any(|l| l == "Cancel"), "a required backup can't be cancelled");
+
+    type_into(w, "Backup passphrase", PASSPHRASE);
+    type_into(w, "Backup passphrase again", "something else entirely");
+    tap(w, "Save to a file");
+    assert_eq!(w.get_backup_error(), "The two passphrases don't match.");
+    assert_eq!(w.get_page(), PAGE_BACKUP);
+
+    type_into(w, "Backup passphrase again", PASSPHRASE);
+    tap(w, "Save to a file");
+    settle(w, on_page(PAGE_CODES));
+
+    assert!(has_label_starting(w, "GitHub, me@example.net, code "), "{:?}", labels(w));
+    assert_eq!(w.get_backup_pass(), "", "the passphrase leaves the screen");
+    let saved: Vec<_> = std::fs::read_dir(dir.path().join("backups")).unwrap().collect();
+    assert_eq!(saved.len(), 1, "one backup file");
+}
+
+#[test]
+fn locking_hides_the_accounts_and_unlocking_brings_them_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = set_up_with_backup(dir.path());
+    let w = &app.window;
+
+    tap(w, "Lock");
+    assert_eq!(w.get_page(), PAGE_LOCKED);
+    assert!(!labels(w).iter().any(|l| l.contains("GitHub")), "nothing about the accounts behind the lock");
+
+    tap(w, "Unlock");
+    settle(w, on_page(PAGE_CODES));
+    assert!(has_label_starting(w, "GitHub, me@example.net, code "));
+
+    // A restart opens on the lock screen, and the vault from disk.
+    drop(app);
+    let app = launch(dir.path());
+    let w = &app.window;
+    assert_eq!(w.get_page(), PAGE_LOCKED);
+    tap(w, "Unlock");
+    settle(w, on_page(PAGE_CODES));
+    assert!(has_label_starting(w, "GitHub, me@example.net, code "));
+}
+
+#[test]
+fn a_lost_key_is_recovered_from_the_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    drop(set_up_with_backup(dir.path()));
+
+    // The key is gone (as after a new fingerprint): the vault can't open.
+    std::fs::remove_file(dir.path().join("keystore")).unwrap();
+    let app = launch(dir.path());
+    let w = &app.window;
+    tap(w, "Unlock");
+    settle(w, on_page(PAGE_KEY_LOST));
+
+    tap(w, "Restore a backup");
+    assert_eq!(w.get_page(), PAGE_RESTORE);
+    tap(w, "Choose backup file");
+    settle(w, AppWindow::get_restore_file_chosen);
+
+    type_into(w, "Backup passphrase", "not the passphrase");
+    tap(w, "Restore");
+    settle(w, |w| !w.get_restore_error().is_empty());
+    assert_eq!(w.get_page(), PAGE_RESTORE, "a wrong passphrase stays on the page");
+
+    type_into(w, "Backup passphrase", PASSPHRASE);
+    tap(w, "Restore");
+    settle(w, on_page(PAGE_CODES));
+    assert!(has_label_starting(w, "GitHub, me@example.net, code "), "{:?}", labels(w));
+}
+
+#[test]
+fn search_edit_and_the_stale_backup_banner() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = set_up_with_backup(dir.path());
+    let w = &app.window;
+    assert!(!w.get_backup_stale());
+
+    // A second account: no forced backup now, but the banner says one is due.
+    tap(w, "Add");
+    type_into(w, "Setup link", FORGE);
+    tap(w, "Add account");
+    assert_eq!(w.get_page(), PAGE_CODES);
+    assert!(w.get_backup_stale());
+    assert!(labels(w).iter().any(|l| l == "Some accounts aren't in your backup yet."));
+
+    type_into(w, "Search accounts", "forge");
+    assert!(has_label_starting(w, "Forge, ops@example.net, code "));
+    assert!(!has_label_starting(w, "GitHub"), "the search filters: {:?}", labels(w));
+    type_into(w, "Search accounts", "");
+
+    tap(w, "Edit");
+    tap(w, "Edit GitHub, me@example.net");
+    assert_eq!(w.get_page(), PAGE_EDIT);
+    type_into(w, "Service", "GitHub Work");
+    tap(w, "Save");
+    assert_eq!(w.get_page(), PAGE_CODES);
+    tap(w, "Done");
+    assert!(has_label_starting(w, "GitHub Work, me@example.net, code "), "{:?}", labels(w));
+}
+
+#[test]
+fn every_button_on_the_main_screens_has_a_label() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = launch(dir.path());
+    let w = &app.window;
+    let unlabelled = |w: &AppWindow| -> usize {
+        w.root_element()
+            .query_descendants()
+            .match_accessible_role(AccessibleRole::Button)
+            .find_all()
+            .iter()
+            .filter(|b| b.accessible_label().is_none_or(|l| l.is_empty()))
+            .count()
+    };
+    assert_eq!(unlabelled(w), 0, "setup");
+    tap(w, "Create my vault");
+    settle(w, on_page(PAGE_CODES));
+    assert_eq!(unlabelled(w), 0, "codes");
+    tap(w, "Settings");
+    assert_eq!(unlabelled(w), 0, "settings");
+}

@@ -6,6 +6,8 @@
 //! (auto-lock one minute after leaving the app).
 
 pub mod session;
+#[cfg(test)]
+mod ui_tests;
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -179,12 +181,28 @@ pub fn run() -> Result<(), slint::PlatformError> {
 ///
 /// # Errors
 /// When the platform can't create the window.
-#[allow(clippy::too_many_lines)] // Wiring, one callback after another.
 pub fn run_with(
     platform: Platform,
     vault_dir: PathBuf,
     lifecycle: &Rc<Lifecycle>,
 ) -> Result<(), slint::PlatformError> {
+    build(platform, vault_dir, lifecycle)?.window.run()
+}
+
+/// The window with every callback wired, and the timer that drives it.
+struct App {
+    window: AppWindow,
+    /// The codes' clock and auto-lock (stops when dropped).
+    _tick: Timer,
+}
+
+/// Builds and wires the window (what [`run_with`] runs; the UI tests drive it directly).
+#[allow(clippy::too_many_lines)] // Wiring, one callback after another.
+fn build(
+    platform: Platform,
+    vault_dir: PathBuf,
+    lifecycle: &Rc<Lifecycle>,
+) -> Result<App, slint::PlatformError> {
     let platform = Arc::new(platform);
     // Codes on screen: no screenshots, no preview in the recent-apps view.
     if let Err(e) = platform.set_secure(true) {
@@ -217,6 +235,8 @@ pub fn run_with(
             app.set_seconds_left(i32::try_from(30 - now % 30).unwrap_or(30));
             if force || s.step != now / 30 {
                 s.step = now / 30;
+                // The banner: accounts changed since the last backup.
+                app.set_backup_stale(s.session.backup_need() == BackupNeed::Stale);
                 let fresh = s.shown().map_or_else(Vec::new, |a| rows_at(a, &s.query, now));
                 app.set_account_count(
                     s.shown().map_or(0, |a| i32::try_from(a.items().len()).unwrap_or(i32::MAX)),
@@ -588,7 +608,7 @@ pub fn run_with(
     if state.borrow().session.phase() == Phase::Locked {
         Timer::single_shot(Duration::from_millis(300), move || unlock());
     }
-    app.run()
+    Ok(App { window: app, _tick: timer })
 }
 
 /// Ends a setup or unlock attempt: on success the phase's page, else the reason (and the
