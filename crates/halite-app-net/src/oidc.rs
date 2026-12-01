@@ -233,6 +233,9 @@ pub struct Session {
     pub access_expires_at: u64,
     /// The refresh token.
     pub refresh_token: Zeroizing<String>,
+    /// This phone's device key, as registered with Halite CI/CD (its id), if it is.
+    #[serde(default)]
+    pub device_key_id: Option<String>,
 }
 
 impl fmt::Debug for Session {
@@ -421,6 +424,7 @@ fn session_from(
         access_token: tokens.access_token,
         access_expires_at: now.saturating_add(tokens.expires_in.min(24 * 3600)),
         refresh_token,
+        device_key_id: previous.and_then(|p| p.device_key_id.clone()),
     })
 }
 

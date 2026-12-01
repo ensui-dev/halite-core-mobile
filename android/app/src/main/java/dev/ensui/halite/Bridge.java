@@ -220,6 +220,101 @@ public final class Bridge {
         b.build().authenticate(new BiometricPrompt.CryptoObject(cipher), new CancellationSignal(), executor, callback);
     }
 
+    // ---- The device key: signs deploys and rollbacks for Halite CI/CD (decision D40). ----
+
+    /** The Keystore alias of the device key. */
+    public static final String DEVICE_KEY_ALIAS = "halite-device-key";
+
+    /** The device key's public key (SubjectPublicKeyInfo DER), or null if there is none. */
+    public static byte[] deviceKeyPublic() throws Exception {
+        java.security.cert.Certificate cert = keyStore().getCertificate(DEVICE_KEY_ALIAS);
+        return cert == null ? null : cert.getPublicKey().getEncoded();
+    }
+
+    /**
+     * Creates the device key (replacing any old one): EC P-256 for SHA256withECDSA, per-use
+     * authentication by strong biometrics or the device credential, invalidated by new
+     * biometrics like the vault key, StrongBox when the device has it. Returns the public key.
+     */
+    public static byte[] createDeviceKey() throws Exception {
+        try {
+            return generateDeviceKey(true);
+        } catch (StrongBoxUnavailableException e) {
+            return generateDeviceKey(false);
+        }
+    }
+
+    private static byte[] generateDeviceKey(boolean strongBox) throws Exception {
+        KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(DEVICE_KEY_ALIAS, KeyProperties.PURPOSE_SIGN)
+                .setAlgorithmParameterSpec(new java.security.spec.ECGenParameterSpec("secp256r1"))
+                .setDigests(KeyProperties.DIGEST_SHA256)
+                .setUserAuthenticationRequired(true)
+                .setInvalidatedByBiometricEnrollment(true)
+                .setIsStrongBoxBacked(strongBox)
+                .setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG
+                        | KeyProperties.AUTH_DEVICE_CREDENTIAL)
+                .build();
+        java.security.KeyPairGenerator kpg =
+                java.security.KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore");
+        kpg.initialize(spec);
+        return kpg.generateKeyPair().getPublic().getEncoded();
+    }
+
+    public static void deleteDeviceKey() throws Exception {
+        keyStore().deleteEntry(DEVICE_KEY_ALIAS);
+    }
+
+    /** Signs `data` with the device key behind the prompt; reports the DER signature. */
+    public static void signWithDeviceKey(Activity activity, long id, byte[] data, String title, String subtitle) {
+        final java.security.Signature signature;
+        try {
+            if (!deviceSecure(activity)) {
+                nativeResult(id, NOT_SECURE, null, "Set a screen lock (PIN, pattern or password) first.");
+                return;
+            }
+            java.security.PrivateKey key = (java.security.PrivateKey) keyStore().getKey(DEVICE_KEY_ALIAS, null);
+            if (key == null) {
+                nativeResult(id, NO_KEY, null, "This phone's key is missing. Sign in again.");
+                return;
+            }
+            signature = java.security.Signature.getInstance("SHA256withECDSA");
+            signature.initSign(key);
+        } catch (KeyPermanentlyInvalidatedException e) {
+            nativeResult(id, KEY_INVALIDATED, null, "This phone's key was invalidated (new biometrics were added).");
+            return;
+        } catch (Exception e) {
+            nativeResult(id, FAILED, null, e.toString());
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            BiometricPrompt.Builder b = new BiometricPrompt.Builder(activity).setTitle(title);
+            if (subtitle != null && !subtitle.isEmpty()) b.setSubtitle(subtitle);
+            b.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG
+                    | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+            BiometricPrompt.AuthenticationCallback callback = new BiometricPrompt.AuthenticationCallback() {
+                @Override
+                public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                    try {
+                        java.security.Signature s = result.getCryptoObject().getSignature();
+                        s.update(data);
+                        nativeResult(id, OK, s.sign(), null);
+                    } catch (Exception e) {
+                        nativeResult(id, FAILED, null, e.toString());
+                    }
+                }
+
+                @Override
+                public void onAuthenticationError(int code, CharSequence message) {
+                    boolean cancelled = code == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED
+                            || code == BiometricPrompt.BIOMETRIC_ERROR_CANCELED;
+                    nativeResult(id, cancelled ? CANCELLED : FAILED, null, String.valueOf(message));
+                }
+            };
+            b.build().authenticate(new BiometricPrompt.CryptoObject(signature), new CancellationSignal(),
+                    activity.getMainExecutor(), callback);
+        });
+    }
+
     // ---- Files: the system's file picker (save / open) and the share sheet. ----
 
     /** Largest file read back from the picker (backups are small; this bounds memory). */

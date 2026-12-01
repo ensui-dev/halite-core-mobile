@@ -121,7 +121,7 @@ fn version(v: &Version, current: Option<&str>, now: u64) -> Line {
     } else {
         Tone::Neutral
     };
-    Line { title: v.version.clone(), detail, tone, key: String::new() }
+    Line { title: v.version.clone(), detail, tone, key: v.version.clone() }
 }
 
 /// A project's page: its status line, versions and history.

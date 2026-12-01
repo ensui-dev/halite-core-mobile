@@ -19,6 +19,8 @@ android-activity = { version = "0.6.1", features = ["native-activity"] }
 [target.'cfg(not(target_os = "android"))'.dependencies]
 # Already in the build through Slint's desktop backend.
 arboard = { version = "3", default-features = false }
+# The stand-in device key (development only).
+ring.workspace = true
 
 [lints.rust]
 # `deny`, not the workspace's `forbid`: JNI needs a few pointer conversions, each allowed

@@ -292,6 +292,8 @@ fn signing_in_to_halite_id_is_kept_encrypted_and_signing_out_ends_it() {
     tap(w, "Sign in");
     settle(w, |w| w.get_suite_state() == SUITE_SIGNED_IN);
     assert!(labels(w).iter().any(|l| l == "Signed in as owner."), "{:?}", labels(w));
+    assert_eq!(identity.device_key_count(), 1, "this phone's key is registered");
+    assert!(dir.path().join("keystore.device-key").exists());
     let file = std::fs::read(dir.path().join("vault/signin.hal")).unwrap();
     assert!(!String::from_utf8_lossy(&file).contains("hrt_"), "the tokens are encrypted");
 
@@ -309,8 +311,9 @@ fn signing_in_to_halite_id_is_kept_encrypted_and_signing_out_ends_it() {
     tap(w, "Sign out");
     assert_eq!(w.get_suite_state(), SUITE_SIGNED_OUT);
     assert!(!dir.path().join("vault/signin.hal").exists(), "the tokens are gone");
+    assert!(!dir.path().join("keystore.device-key").exists(), "the phone's key is deleted");
     let deadline = Instant::now() + Duration::from_secs(10);
-    while identity.revoked_count() == 0 {
+    while identity.revoked_count() == 0 || identity.device_key_count() != 0 {
         assert!(Instant::now() < deadline, "Halite ID was never told");
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -469,4 +472,43 @@ fn a_project_and_a_running_job_open_and_the_log_follows() {
 /// Without an event loop the 5-second timer doesn't fire: read now, as it would.
 fn tap_refresh_by_reading(w: &AppWindow) {
     w.invoke_refresh_suite();
+}
+
+#[test]
+fn deploying_needs_confirming_and_follows_the_job() {
+    let dir = tempfile::tempdir().unwrap();
+    let identity = Arc::new(FakeSuite::new());
+    let app = on_suite(dir.path(), &identity);
+    let w = &app.window;
+    assert!(w.get_can_deploy(), "signing in registered this phone's key");
+
+    tap(w, "vclubroom, Version 1.4.2 on hetzner-vc, last deploy succeeded 1 h ago");
+    settle(w, |w| has_label_starting(w, "2.0.0, "));
+    assert!(labels(w).iter().any(|l| l == "Versions (tap one to deploy it)"));
+
+    // A major update: Deploy stays off until the person confirms they understand.
+    tap(w, "2.0.0, Published 10 min ago, a major update");
+    assert!(labels(w).iter().any(|l| l == "Deploy 2.0.0 to vclubroom?"), "{:?}", labels(w));
+    let deploy = find(w, AccessibleRole::Button, "Deploy");
+    assert_eq!(deploy.accessible_enabled(), Some(false));
+    find(w, AccessibleRole::Switch, "I understand the major version changes")
+        .invoke_accessible_default_action();
+    assert!(w.get_confirm_ack());
+    tap(w, "Deploy");
+
+    // Confirmed with the phone's key (the desktop stand-in signs at once): the job opens.
+    settle(w, on_page(super::PAGE_JOB));
+    settle(w, |w| w.get_detail_title() == "vclubroom: Deploy 2.0.0");
+    settle(w, AppWindow::get_job_running);
+    tap(w, "Abandon");
+    settle(w, AppWindow::get_job_done);
+    assert!(w.get_detail_info().starts_with("Abandoned"), "{}", w.get_detail_info());
+
+    // An older version is a rollback.
+    tap(w, "Back");
+    settle(w, |w| has_label_starting(w, "1.4.1, "));
+    tap(w, "1.4.1, Published 2 days ago");
+    assert!(labels(w).iter().any(|l| l == "Roll vclubroom back to 1.4.1?"), "{:?}", labels(w));
+    tap(w, "Roll back");
+    settle(w, |w| w.get_detail_title() == "vclubroom: Rollback to 1.4.1");
 }

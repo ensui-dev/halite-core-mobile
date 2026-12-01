@@ -7,13 +7,29 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use ring::rand::SystemRandom;
+use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair as _};
+
 use crate::{AuthError, Availability, Done, Error, Prompt};
+
+/// A P-256 public point as SubjectPublicKeyInfo DER (what Android's `getEncoded` gives).
+fn spki(point: &[u8]) -> Vec<u8> {
+    const HEADER: [u8; 26] = [
+        0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86,
+        0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
+    ];
+    let mut out = HEADER.to_vec();
+    out.extend_from_slice(point);
+    out
+}
 
 /// The desktop "browser": the sign-in URL in, the redirect URL out.
 pub type Browser = Box<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
 
 #[derive(Default)]
 pub struct Desktop {
+    /// The stand-in device key (PKCS#8), if made. Unprotected: development only.
+    device_key: Mutex<Option<Vec<u8>>>,
     key: Mutex<Option<u64>>,
     /// Where the stand-in keeps its key between runs (development only; unprotected).
     file: Option<std::path::PathBuf>,
@@ -44,7 +60,8 @@ impl Desktop {
     /// reopened after a restart.
     pub fn persistent(file: std::path::PathBuf) -> Self {
         let key = std::fs::read_to_string(&file).ok().and_then(|s| s.trim().parse().ok());
-        Self { key: Mutex::new(key), file: Some(file), browser: None }
+        let device_key = std::fs::read(file.with_extension("device-key")).ok();
+        Self { key: Mutex::new(key), device_key: Mutex::new(device_key), file: Some(file), browser: None }
     }
 
     #[allow(clippy::unused_self)] // Same shape as on Android.
@@ -70,6 +87,49 @@ impl Desktop {
     #[allow(clippy::unused_self)] // Same shape as on Android.
     pub fn scan_qr(&self, done: Done) {
         done(Err(AuthError::Failed("there is no camera on the desktop".into())));
+    }
+
+    fn device_pair(pkcs8: &[u8]) -> Result<EcdsaKeyPair, Error> {
+        EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8, &SystemRandom::new())
+            .map_err(|e| Error(e.to_string()))
+    }
+
+    pub fn device_key(&self) -> Result<Option<Vec<u8>>, Error> {
+        let pkcs8 = self.device_key.lock().map_err(|e| Error(e.to_string()))?.clone();
+        pkcs8.map(|p| Ok(spki(Self::device_pair(&p)?.public_key().as_ref()))).transpose()
+    }
+
+    pub fn create_device_key(&self) -> Result<Vec<u8>, Error> {
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &SystemRandom::new())
+            .map_err(|e| Error(e.to_string()))?
+            .as_ref()
+            .to_vec();
+        if let Some(f) = &self.file {
+            std::fs::write(f.with_extension("device-key"), &pkcs8).map_err(|e| Error(e.to_string()))?;
+        }
+        let public = spki(Self::device_pair(&pkcs8)?.public_key().as_ref());
+        *self.device_key.lock().map_err(|e| Error(e.to_string()))? = Some(pkcs8);
+        Ok(public)
+    }
+
+    pub fn delete_device_key(&self) -> Result<(), Error> {
+        *self.device_key.lock().map_err(|e| Error(e.to_string()))? = None;
+        if let Some(f) = &self.file {
+            let _ = std::fs::remove_file(f.with_extension("device-key"));
+        }
+        Ok(())
+    }
+
+    pub fn sign_with_device_key(&self, data: &[u8], _prompt: Prompt<'_>, done: Done) {
+        let pkcs8 = self.device_key.lock().ok().and_then(|k| k.clone());
+        done(match pkcs8 {
+            None => Err(AuthError::NoKey),
+            Some(p) => Self::device_pair(&p).map_err(|e| AuthError::Failed(e.0)).and_then(|pair| {
+                pair.sign(&SystemRandom::new(), data)
+                    .map(|s| s.as_ref().to_vec())
+                    .map_err(|e| AuthError::Failed(e.to_string()))
+            }),
+        });
     }
 
     pub fn sign_in(&self, url: &str, _state: &str, done: Done) {

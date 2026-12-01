@@ -296,6 +296,14 @@ export component AppWindow inherits Window {
     in property <string> job-log;
     in property <bool> job-done;
     in-out property <int> job-back; // the page the job was opened from
+    in property <bool> can-deploy; // signed in, with this phone's key registered
+    in-out property <string> confirm-version; // the version chosen to deploy ("" when none)
+    in property <bool> confirm-rollback; // it's older than the one running
+    in property <bool> confirm-major; // it changes the major version
+    in-out property <bool> confirm-ack; // the person confirmed the major change
+    in-out property <string> confirm-error;
+    in property <bool> acting; // waiting for the prompt or the server
+    in property <bool> job-running;
 
     callback add-uri(string);
     callback copy(int);
@@ -323,6 +331,10 @@ export component AppWindow inherits Window {
     callback open-suite();
     callback open-project(string);
     callback open-job(string);
+    callback choose-version(string);
+    callback confirm-act();
+    callback abandon-job();
+    callback back-from-job();
     callback refresh-suite(); // a system prompt answered (the result waits in the app's mailbox)
 
     changed theme => {
@@ -595,8 +607,64 @@ export component AppWindow inherits Window {
                             wrap: word-wrap;
                         }
                     }
-                    SectionTitle { text: "Versions"; }
-                    for row in root.versions: SuiteLine { line: row; }
+                    if root.confirm-version != "": Rectangle {
+                        background: Tokens.surface;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 12px;
+                            Text {
+                                text: root.confirm-rollback
+                                    ? "Roll " + root.detail-title + " back to " + root.confirm-version + "?"
+                                    : "Deploy " + root.confirm-version + " to " + root.detail-title + "?";
+                                color: Tokens.text;
+                                font-size: 18px;
+                                font-weight: 600;
+                                wrap: word-wrap;
+                            }
+                            if root.confirm-major: Text {
+                                text: "This changes the major version, which can need manual steps.";
+                                color: Tokens.warn;
+                                wrap: word-wrap;
+                            }
+                            if root.confirm-major: HorizontalLayout {
+                                spacing: 12px;
+                                Text {
+                                    text: "I understand";
+                                    color: Tokens.text;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                Switch {
+                                    checked <=> root.confirm-ack;
+                                    accessible-label: "I understand the major version changes";
+                                }
+                            }
+                            if root.confirm-error != "": Text {
+                                text: root.confirm-error;
+                                color: Tokens.bad;
+                                wrap: word-wrap;
+                            }
+                            PrimaryButton {
+                                text: root.acting ? "Waiting for confirmation…" : root.confirm-rollback ? "Roll back" : "Deploy";
+                                enabled: !root.acting && (!root.confirm-major || root.confirm-ack);
+                                clicked => { root.confirm-act(); }
+                            }
+                            PrimaryButton {
+                                text: "Cancel";
+                                secondary: true;
+                                enabled: !root.acting;
+                                clicked => { root.confirm-version = ""; }
+                            }
+                        }
+                    }
+                    SectionTitle { text: root.can-deploy ? "Versions (tap one to deploy it)" : "Versions"; }
+                    for row in root.versions: VerticalLayout {
+                        if root.can-deploy: SuiteLink {
+                            line: row;
+                            clicked => { root.choose-version(row.key); }
+                        }
+                        if !root.can-deploy: SuiteLine { line: row; }
+                    }
                     SectionTitle { text: "History"; }
                     for row in root.history: SuiteLink {
                         line: row;
@@ -613,15 +681,13 @@ export component AppWindow inherits Window {
         if root.page == 11: VerticalLayout {
             TopBar {
                 title: root.detail-title;
+                if root.job-running && root.can-deploy: TextButton {
+                    text: root.acting ? "Confirming…" : "Abandon";
+                    clicked => { if !root.acting { root.abandon-job(); } }
+                }
                 TextButton {
                     text: "Back";
-                    clicked => {
-                        if root.job-back == 10 {
-                            root.page = 10;
-                        } else {
-                            root.open-suite();
-                        }
-                    }
+                    clicked => { root.back-from-job(); }
                 }
             }
             HorizontalLayout {
