@@ -5,6 +5,7 @@
 //! [`session`]; this module wires it to the UI, the clock and the app's lifecycle
 //! (auto-lock one minute after leaving the app).
 
+pub mod board;
 pub mod session;
 pub mod suite;
 #[cfg(test)]
@@ -22,7 +23,7 @@ use halite_app_core::{Accounts, DataKey, unix_now};
 use halite_app_platform::Platform;
 use session::{BackupNeed, Created, Phase, Session, SessionError};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
-use suite::{SignInError, Suite};
+use suite::{FetchError, Fetched, SignInError, Suite};
 use zeroize::Zeroizing;
 
 /// Code Slint generates from `ui/app.slint` (not ours to lint).
@@ -30,7 +31,7 @@ use zeroize::Zeroizing;
 mod ui {
     slint::include_modules!();
 }
-use ui::{AppWindow, CodeRow};
+use ui::{AppWindow, CodeRow, SuiteRow};
 
 /// Measurement builds (`HALITE_APP_DEMO=1` at build time) open on the 200 demo accounts.
 const START_WITH_DEMO: bool = option_env!("HALITE_APP_DEMO").is_some();
@@ -49,6 +50,10 @@ const PAGE_KEY_LOST: i32 = 5;
 const PAGE_EDIT: i32 = 6;
 const PAGE_BACKUP: i32 = 7;
 const PAGE_RESTORE: i32 = 8;
+const PAGE_SUITE: i32 = 9;
+
+/// How often the Suite page reads the dashboard while it's on screen (decided for M2).
+pub const SUITE_POLL: Duration = Duration::from_secs(5);
 
 /// The app's lifecycle as the platform reports it: when it left the screen.
 #[derive(Debug, Default)]
@@ -90,6 +95,8 @@ enum Outcome {
     Scanned(Result<Zeroizing<String>, SessionError>),
     /// Signing in through Halite ID ended.
     SignedIn(Result<halite_app_net::Session, SignInError>),
+    /// A dashboard read ended.
+    Fetched(Fetched),
 }
 
 /// Answers waiting for the event loop, oldest first (one `prompt-done` per answer).
@@ -119,6 +126,10 @@ struct Ui {
     editing: Option<u64>,
     /// The backup file chosen on the restore page.
     restore_file: Option<Vec<u8>>,
+    /// A dashboard read is under way.
+    suite_fetching: bool,
+    /// When the last dashboard read ended.
+    suite_read_at: Option<Instant>,
 }
 
 impl Ui {
@@ -179,7 +190,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
         dir.display()
     );
     // Halite ID: the in-memory stand-in (the real one doesn't issue tokens for the app yet).
-    let identity = Arc::new(halite_app_net::fake::FakeIdentity::new());
+    let identity = Arc::new(halite_app_net::fake::FakeSuite::new());
     let browser = identity.clone();
     let platform = Platform::desktop_persistent(dir.join("dev-keystore"))
         .with_browser(move |url| browser.authorize(url));
@@ -235,11 +246,14 @@ fn build(
         query: String::new(),
         editing: None,
         restore_file: None,
+        suite_fetching: false,
+        suite_read_at: None,
     }));
     app.set_demo(START_WITH_DEMO);
     app.set_dev_tools(DEV_TOOLS);
     let rows = Rc::new(VecModel::<CodeRow>::default());
     app.set_rows(ModelRc::from(rows.clone()));
+    let board = Board::new(&app);
 
     // Rebuild the rows (new codes) when the 30-second step changes or the list changes;
     // otherwise only the countdown moves.
@@ -271,8 +285,8 @@ fn build(
 
     // Shows the page for the session's phase.
     let show_phase = {
-        let (weak, state, refresh, platform) =
-            (app.as_weak(), state.clone(), refresh.clone(), platform.clone());
+        let (weak, state, refresh, platform, board) =
+            (app.as_weak(), state.clone(), refresh.clone(), platform.clone(), board.clone());
         Rc::new(move || {
             let Some(app) = weak.upgrade() else { return };
             let phase = state.borrow().session.phase();
@@ -281,6 +295,7 @@ fn build(
             if phase != Phase::Unlocked {
                 // A sign-in can't finish into a locked vault.
                 platform.cancel_sign_in();
+                board.clear(&app);
                 // Nothing about the accounts stays on screen behind the lock.
                 state.borrow_mut().query.clear();
                 state.borrow_mut().editing = None;
@@ -334,7 +349,7 @@ fn build(
     // A prompt's answer arrives through the mailbox; this finishes the step on the loop.
     let mailbox: Mailbox = Arc::default();
     {
-        let (weak, state, show_phase, mailbox, platform, add_link, suite) = (
+        let (weak, state, show_phase, mailbox, platform, add_link, suite, board) = (
             app.as_weak(),
             state.clone(),
             show_phase.clone(),
@@ -342,6 +357,7 @@ fn build(
             platform.clone(),
             add_link.clone(),
             suite.clone(),
+            board.clone(),
         );
         app.on_prompt_done(move || {
             let Some(app) = weak.upgrade() else { return };
@@ -361,10 +377,24 @@ fn build(
                 }
                 Outcome::Scanned(Err(e)) => return app.set_add_error(e.to_string().into()),
                 Outcome::SignedIn(r) => return signed_in(&app, r, &state, &suite),
+                Outcome::Fetched(f) => return fetched(&app, f, &state, &suite, &board),
             };
             finish(&app, result, &show_phase);
         });
     }
+
+    // Reads the dashboard (Suite page), unless a read is under way or nobody is signed in.
+    let read_suite = {
+        let (weak, state, mailbox, suite) = (app.as_weak(), state.clone(), mailbox.clone(), suite.clone());
+        Rc::new(move || {
+            let Some(session) = state.borrow().session.suite().cloned() else { return };
+            if std::mem::replace(&mut state.borrow_mut().suite_fetching, true) {
+                return;
+            }
+            let (weak2, mailbox2) = (weak.clone(), mailbox.clone());
+            suite.dashboard(session, move |f| deliver(&mailbox2, &weak2, Outcome::Fetched(f)));
+        })
+    };
 
     // Unlock: the prompt, then the vault.
     let unlock = {
@@ -392,8 +422,17 @@ fn build(
         let (weak, state, refresh, show_phase, lifecycle) =
             (app.as_weak(), state.clone(), refresh.clone(), show_phase.clone(), lifecycle.clone());
         let unlock = unlock.clone();
+        let read_suite = read_suite.clone();
         move || {
             refresh(false);
+            // The Suite page on screen: read the dashboard every few seconds.
+            let due = state.borrow().suite_read_at.is_none_or(|t| t.elapsed() >= SUITE_POLL);
+            if due
+                && lifecycle.left_at.get().is_none()
+                && weak.upgrade().is_some_and(|a| a.get_page() == PAGE_SUITE)
+            {
+                read_suite();
+            }
             // Auto-lock: one minute after leaving the app, even while still in the
             // background, so the codes leave memory.
             if let Some(left) = lifecycle.left_at.get() {
@@ -657,6 +696,20 @@ fn build(
     if state.borrow().session.phase() == Phase::Locked {
         Timer::single_shot(Duration::from_millis(300), move || unlock());
     }
+    // The Suite page.
+    {
+        let (weak, read_suite) = (app.as_weak(), read_suite.clone());
+        app.on_open_suite(move || {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_page(PAGE_SUITE);
+            read_suite();
+        });
+    }
+    {
+        let read_suite = read_suite.clone();
+        app.on_refresh_suite(move || read_suite());
+    }
+
     // Halite ID: sign in, cancel, sign out (Settings).
     {
         let (weak, state, mailbox, platform, suite) =
@@ -678,9 +731,11 @@ fn build(
         app.on_suite_cancel(move || platform.cancel_sign_in());
     }
     {
-        let (weak, state, suite) = (app.as_weak(), state.clone(), suite.clone());
+        let (weak, state, suite, board) = (app.as_weak(), state.clone(), suite.clone(), board.clone());
         app.on_suite_sign_out(move || {
             let Some(app) = weak.upgrade() else { return };
+            board.clear(&app);
+            suite.forget();
             let session = state.borrow().session.suite().cloned();
             match state.borrow_mut().session.set_suite(None) {
                 Ok(()) => {
@@ -756,6 +811,88 @@ fn signed_in(
         Err(e) => app.set_suite_error(e.to_string().into()),
     }
     show_suite(app, &state.borrow().session);
+}
+
+/// The Suite page's three lists.
+#[derive(Clone)]
+struct Board {
+    servers: Rc<VecModel<SuiteRow>>,
+    projects: Rc<VecModel<SuiteRow>>,
+    jobs: Rc<VecModel<SuiteRow>>,
+}
+
+impl Board {
+    fn new(app: &AppWindow) -> Self {
+        let board = Self { servers: Rc::default(), projects: Rc::default(), jobs: Rc::default() };
+        app.set_servers(ModelRc::from(board.servers.clone()));
+        app.set_projects(ModelRc::from(board.projects.clone()));
+        app.set_jobs(ModelRc::from(board.jobs.clone()));
+        board
+    }
+
+    fn show(&self, app: &AppWindow, d: &halite_app_net::Dashboard) {
+        let rows = |lines: Vec<board::Line>| -> Vec<SuiteRow> {
+            lines
+                .into_iter()
+                .map(|l| SuiteRow { title: l.title.into(), detail: l.detail.into(), tone: l.tone as i32 })
+                .collect()
+        };
+        let (servers, projects, jobs) = board::lines(d, unix_now());
+        self.servers.set_vec(rows(servers));
+        self.projects.set_vec(rows(projects));
+        self.jobs.set_vec(rows(jobs));
+        app.set_suite_loaded(true);
+    }
+
+    /// Nothing from the suite stays on screen (locked or signed out).
+    fn clear(&self, app: &AppWindow) {
+        for m in [&self.servers, &self.projects, &self.jobs] {
+            m.set_vec(Vec::new());
+        }
+        app.set_suite_loaded(false);
+        app.set_suite_failed(false);
+        app.set_suite_status(SharedString::new());
+    }
+}
+
+/// A dashboard read ended: keep a renewed sign-in, show the lists or why they're old.
+fn fetched(app: &AppWindow, f: Fetched, state: &Rc<RefCell<Ui>>, suite: &Arc<Suite>, board: &Board) {
+    {
+        let mut s = state.borrow_mut();
+        s.suite_fetching = false;
+        s.suite_read_at = Some(Instant::now());
+    }
+    let Fetched { renewed, result } = f;
+    if state.borrow().session.phase() != Phase::Unlocked {
+        // Locked meanwhile: nothing is shown, and the next unlock reads again.
+        return;
+    }
+    if let Some(next) = renewed
+        && let Err(e) = state.borrow_mut().session.set_suite(Some(next))
+    {
+        eprintln!("cannot keep the renewed sign-in: {e}");
+    }
+    match result {
+        Ok(d) => {
+            board.show(app, &d);
+            app.set_suite_failed(false);
+            app.set_suite_status("Up to date".into());
+        }
+        Err(FetchError::SignedOut) => {
+            let _ = state.borrow_mut().session.set_suite(None);
+            suite.forget();
+            board.clear(app);
+            app.set_suite_error(FetchError::SignedOut.to_string().into());
+            show_suite(app, &state.borrow().session);
+        }
+        Err(e) => {
+            app.set_suite_failed(true);
+            let reason = e.to_string();
+            let stop = if reason.ends_with('.') { "" } else { "." };
+            let shown = if app.get_suite_loaded() { " Showing the last update." } else { "" };
+            app.set_suite_status(format!("Couldn't update: {reason}{stop}{shown}").into());
+        }
+    }
 }
 
 /// A backup file name with today's date (UTC), e.g. `halite-backup-2026-11-29.halb`.

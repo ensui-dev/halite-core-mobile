@@ -1,9 +1,9 @@
 //! The sign-in flow against the fake Halite ID.
 
 use super::*;
-use crate::fake::{self, FakeIdentity};
+use crate::fake::{self, FakeSuite};
 
-fn signed_in(id: &FakeIdentity) -> (Provider, Session) {
+fn signed_in(id: &FakeSuite) -> (Provider, Session) {
     let config = fake::config();
     let provider = Provider::discover(id, &config).unwrap();
     let (url, pending) = begin(&provider, &config, id.now()).unwrap();
@@ -14,7 +14,7 @@ fn signed_in(id: &FakeIdentity) -> (Provider, Session) {
 
 #[test]
 fn signs_in_with_pkce_and_names_the_person() {
-    let id = FakeIdentity::new();
+    let id = FakeSuite::new();
     let (_, session) = signed_in(&id);
     assert_eq!(session.name, "owner");
     assert_eq!(session.subject, "user-1");
@@ -26,7 +26,7 @@ fn signs_in_with_pkce_and_names_the_person() {
 
 #[test]
 fn the_sign_in_url_carries_the_challenge_and_the_resource() {
-    let id = FakeIdentity::new();
+    let id = FakeSuite::new();
     let config = fake::config();
     let provider = Provider::discover(&id, &config).unwrap();
     let (url, pending) = begin(&provider, &config, 0).unwrap();
@@ -42,7 +42,7 @@ fn the_sign_in_url_carries_the_challenge_and_the_resource() {
 
 #[test]
 fn a_callback_from_another_sign_in_is_refused() {
-    let id = FakeIdentity::new();
+    let id = FakeSuite::new();
     let config = fake::config();
     let provider = Provider::discover(&id, &config).unwrap();
     let (url, _first) = begin(&provider, &config, id.now()).unwrap();
@@ -63,7 +63,7 @@ fn a_callback_from_another_sign_in_is_refused() {
 
 #[test]
 fn declining_and_waiting_too_long_are_reported() {
-    let id = FakeIdentity::new();
+    let id = FakeSuite::new();
     let config = fake::config();
     let provider = Provider::discover(&id, &config).unwrap();
 
@@ -83,7 +83,7 @@ fn declining_and_waiting_too_long_are_reported() {
 
 #[test]
 fn a_code_works_once() {
-    let id = FakeIdentity::new();
+    let id = FakeSuite::new();
     let config = fake::config();
     let provider = Provider::discover(&id, &config).unwrap();
     let (url, pending) = begin(&provider, &config, id.now()).unwrap();
@@ -98,7 +98,7 @@ fn a_code_works_once() {
 
 #[test]
 fn refreshing_rotates_and_reuse_signs_out() {
-    let id = FakeIdentity::new();
+    let id = FakeSuite::new();
     let config = fake::config();
     let (provider, first) = signed_in(&id);
     id.advance(fake::ACCESS_LIFETIME);
@@ -115,7 +115,7 @@ fn refreshing_rotates_and_reuse_signs_out() {
 
 #[test]
 fn revoking_signs_out() {
-    let id = FakeIdentity::new();
+    let id = FakeSuite::new();
     let config = fake::config();
     let (provider, session) = signed_in(&id);
     revoke(&id, &provider, &config, &session).unwrap();
@@ -128,7 +128,7 @@ fn revoking_signs_out() {
 
 #[test]
 fn the_id_token_must_be_for_this_app_and_this_sign_in() {
-    let id = FakeIdentity::new();
+    let id = FakeSuite::new();
     let config = fake::config();
     let provider = Provider::discover(&id, &config).unwrap();
     let signer = fake::Signer::new("other");
@@ -155,7 +155,7 @@ fn the_id_token_must_be_for_this_app_and_this_sign_in() {
 
 #[test]
 fn discovery_must_name_the_issuer() {
-    let id = FakeIdentity::new();
+    let id = FakeSuite::new();
     let mut config = fake::config();
     config.issuer = format!("{}/", fake::ISSUER);
     assert!(matches!(Provider::discover(&id, &config), Err(OidcError::Server(_))));
@@ -163,7 +163,7 @@ fn discovery_must_name_the_issuer() {
 
 #[test]
 fn a_session_survives_being_stored() {
-    let id = FakeIdentity::new();
+    let id = FakeSuite::new();
     let (_, session) = signed_in(&id);
     assert_eq!(Session::from_bytes(&session.to_bytes()), Some(session));
     assert_eq!(Session::from_bytes(b"{}"), None);

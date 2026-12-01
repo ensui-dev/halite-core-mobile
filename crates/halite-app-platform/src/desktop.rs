@@ -72,7 +72,7 @@ impl Desktop {
         done(Err(AuthError::Failed("there is no camera on the desktop".into())));
     }
 
-    pub fn sign_in(&self, url: &str, done: Done) {
+    pub fn sign_in(&self, url: &str, _state: &str, done: Done) {
         done(match &self.browser {
             Some(browser) => browser(url).map(String::into_bytes).map_err(AuthError::Failed),
             None => Err(AuthError::Failed("there is no browser in the desktop stand-in".into())),

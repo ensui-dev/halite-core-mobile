@@ -369,15 +369,20 @@ public final class Bridge {
                 activity.startActivity(new Intent(activity, ScanActivity.class).putExtra(ScanActivity.EXTRA_ID, id)));
     }
 
-    /** The request id of the sign-in waiting for the browser (0: none). */
+    /** The request id of the sign-in waiting for the browser (0: none), and its state. */
     private static long signInId;
+    private static String signInState;
 
     /**
      * Opens Halite ID's sign-in page in the browser. Halite ID sends the browser back to the
-     * app's App Link, which SignInActivity receives and hands to Rust under request `id`.
+     * app's App Link, which SignInActivity receives and hands to Rust under request `id`,
+     * if it carries this sign-in's `state`.
      */
-    public static void signIn(Activity activity, long id, String url) {
-        synchronized (Bridge.class) { signInId = id; }
+    public static void signIn(Activity activity, long id, String url, String state) {
+        synchronized (Bridge.class) {
+            signInId = id;
+            signInState = state;
+        }
         activity.runOnUiThread(() -> {
             try {
                 Intent view = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
@@ -385,16 +390,21 @@ public final class Bridge {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 activity.startActivity(view);
             } catch (android.content.ActivityNotFoundException e) {
-                long taken = takeSignInId();
+                long taken = takeSignInId(state);
                 if (taken != 0) report(taken, FAILED, "There's no web browser on this device to sign in with.");
             }
         });
     }
 
-    /** The waiting sign-in's id, once (0 if none is waiting). */
-    static synchronized long takeSignInId() {
+    /**
+     * The waiting sign-in's id, once, if `state` is its state; else 0 and the sign-in keeps
+     * waiting (a link forged by another app can't end it).
+     */
+    static synchronized long takeSignInId(String state) {
+        if (signInId == 0 || state == null || !state.equals(signInState)) return 0;
         long id = signInId;
         signInId = 0;
+        signInState = null;
         return id;
     }
 

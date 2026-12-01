@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use halite_app_core::unix_now;
 use halite_app_net::oidc;
-use halite_app_net::{Config, OidcError, Provider, Session, Transport};
+use halite_app_net::{Api, ApiError, Config, Dashboard, OidcError, Provider, Session, Transport};
 use halite_app_platform::{AuthError, Platform};
 use zeroize::Zeroizing;
 
@@ -32,10 +32,42 @@ impl fmt::Display for SignInError {
     }
 }
 
-/// The suite's sign-in: where Halite ID is and how to reach it.
+/// Why the dashboard couldn't be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FetchError {
+    /// The sign-in is over: sign in again.
+    SignedOut,
+    /// Renewing the access token failed for another reason (e.g. offline).
+    Oidc(OidcError),
+    /// Halite CI/CD's API.
+    Api(ApiError),
+}
+
+impl fmt::Display for FetchError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::SignedOut => f.write_str("You've been signed out. Sign in again in Settings."),
+            Self::Oidc(e) => write!(f, "{e}"),
+            Self::Api(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+/// A dashboard read: the renewed sign-in to keep (if the token was renewed), and the
+/// dashboard or why not.
+#[derive(Debug)]
+pub struct Fetched {
+    /// Keep this instead of the old sign-in (Halite ID rotated the refresh token).
+    pub renewed: Option<Session>,
+    /// The dashboard, or why not.
+    pub result: Result<Dashboard, FetchError>,
+}
+
+/// The suite: where Halite ID and Halite CI/CD are and how to reach them.
 pub struct Suite {
     transport: Arc<dyn Transport>,
     config: Config,
+    api: Api,
     /// Halite ID's endpoints and keys, read once.
     provider: Mutex<Option<Provider>>,
 }
@@ -44,7 +76,8 @@ impl Suite {
     /// The suite at `config`, reached through `transport`.
     #[must_use]
     pub fn new(transport: Arc<dyn Transport>, config: Config) -> Arc<Self> {
-        Arc::new(Self { transport, config, provider: Mutex::new(None) })
+        let api = Api::new(&config.resource);
+        Arc::new(Self { transport, config, api, provider: Mutex::new(None) })
     }
 
     /// The owner's suite, over HTTPS.
@@ -80,8 +113,10 @@ impl Suite {
                 Ok(s) => s,
                 Err(e) => return done(Err(SignInError::Oidc(e))),
             };
+            let state = pending.state().to_owned();
             platform.sign_in(
                 &url,
+                &state,
                 Box::new(move |answer| {
                     let callback = match answer {
                         Ok(bytes) => Zeroizing::new(String::from_utf8_lossy(&bytes).into_owned()),
@@ -103,6 +138,56 @@ impl Suite {
                 }),
             );
         });
+    }
+
+    /// Reads the dashboard on a worker thread, renewing the access token first when it's
+    /// about to expire, and once more if Halite CI/CD refuses it. `done` gets the result.
+    pub fn dashboard(self: &Arc<Self>, session: Session, done: impl FnOnce(Fetched) + Send + 'static) {
+        let suite = self.clone();
+        std::thread::spawn(move || done(suite.fetch(session)));
+    }
+
+    fn renew(&self, session: &Session) -> Result<Session, FetchError> {
+        let provider = self.provider().map_err(FetchError::Oidc)?;
+        oidc::refresh(self.transport.as_ref(), &provider, &self.config, session, unix_now()).map_err(|e| {
+            match e {
+                OidcError::SignedOut => FetchError::SignedOut,
+                e => FetchError::Oidc(e),
+            }
+        })
+    }
+
+    fn fetch(&self, session: Session) -> Fetched {
+        let mut renewed = None;
+        let mut current = session;
+        if current.needs_refresh(unix_now()) {
+            match self.renew(&current) {
+                Ok(next) => {
+                    current = next.clone();
+                    renewed = Some(next);
+                }
+                Err(e) => return Fetched { renewed, result: Err(e) },
+            }
+        }
+        let mut result = self.api.dashboard(self.transport.as_ref(), &current.access_token);
+        if result == Err(ApiError::Unauthorized) && renewed.is_none() {
+            match self.renew(&current) {
+                Ok(next) => {
+                    result = self.api.dashboard(self.transport.as_ref(), &next.access_token);
+                    renewed = Some(next);
+                }
+                Err(e) => return Fetched { renewed, result: Err(e) },
+            }
+        }
+        let result = result.map_err(|e| {
+            if e == ApiError::Unauthorized { FetchError::SignedOut } else { FetchError::Api(e) }
+        });
+        Fetched { renewed, result }
+    }
+
+    /// Forgets cached answers (after signing out).
+    pub fn forget(&self) {
+        self.api.clear_cache();
     }
 
     /// Signs out at Halite ID in the background (best effort: the app has already

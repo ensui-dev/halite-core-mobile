@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use std::sync::Arc;
 
-use halite_app_net::fake::{self, FakeIdentity};
+use halite_app_net::fake::{self, FakeSuite};
 use halite_app_platform::Platform;
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementRoot};
 use slint::ComponentHandle;
@@ -37,11 +37,11 @@ fn init() {
 
 /// The app on a vault in `dir`, as if just launched, with its own fake Halite ID.
 fn launch(dir: &Path) -> App {
-    launch_with(dir, &Arc::new(FakeIdentity::new()))
+    launch_with(dir, &Arc::new(FakeSuite::new()))
 }
 
 /// The app on a vault in `dir`, signing in to `identity`.
-fn launch_with(dir: &Path, identity: &Arc<FakeIdentity>) -> App {
+fn launch_with(dir: &Path, identity: &Arc<FakeSuite>) -> App {
     init();
     let browser = identity.clone();
     let platform =
@@ -113,10 +113,10 @@ fn has_label_starting(app: &AppWindow, prefix: &str) -> bool {
 
 /// First start to an unlocked vault with GitHub in it and the required backup saved.
 fn set_up_with_backup(dir: &Path) -> App {
-    set_up_with_backup_on(dir, &Arc::new(FakeIdentity::new()))
+    set_up_with_backup_on(dir, &Arc::new(FakeSuite::new()))
 }
 
-fn set_up_with_backup_on(dir: &Path, identity: &Arc<FakeIdentity>) -> App {
+fn set_up_with_backup_on(dir: &Path, identity: &Arc<FakeSuite>) -> App {
     let app = launch_with(dir, identity);
     let w = &app.window;
     assert_eq!(w.get_page(), PAGE_SETUP);
@@ -283,7 +283,7 @@ fn every_button_on_the_main_screens_has_a_label() {
 #[test]
 fn signing_in_to_halite_id_is_kept_encrypted_and_signing_out_ends_it() {
     let dir = tempfile::tempdir().unwrap();
-    let identity = Arc::new(FakeIdentity::new());
+    let identity = Arc::new(FakeSuite::new());
     let app = set_up_with_backup_on(dir.path(), &identity);
     let w = &app.window;
 
@@ -319,7 +319,7 @@ fn signing_in_to_halite_id_is_kept_encrypted_and_signing_out_ends_it() {
 #[test]
 fn a_declined_sign_in_says_so() {
     let dir = tempfile::tempdir().unwrap();
-    let identity = Arc::new(FakeIdentity::new());
+    let identity = Arc::new(FakeSuite::new());
     let app = set_up_with_backup_on(dir.path(), &identity);
     let w = &app.window;
     identity.deny_next();
@@ -334,7 +334,7 @@ fn a_declined_sign_in_says_so() {
 #[test]
 fn a_restored_vault_starts_signed_out() {
     let dir = tempfile::tempdir().unwrap();
-    let identity = Arc::new(FakeIdentity::new());
+    let identity = Arc::new(FakeSuite::new());
     let app = set_up_with_backup_on(dir.path(), &identity);
     tap(&app.window, "Settings");
     tap(&app.window, "Sign in");
@@ -354,5 +354,76 @@ fn a_restored_vault_starts_signed_out() {
     tap(w, "Restore");
     settle(w, on_page(PAGE_CODES));
     assert_eq!(w.get_suite_state(), SUITE_SIGNED_OUT);
+    assert!(!dir.path().join("vault/signin.hal").exists());
+}
+
+/// Set up, sign in, and open the Suite page with the dashboard read.
+fn on_suite(dir: &Path, identity: &Arc<FakeSuite>) -> App {
+    let app = set_up_with_backup_on(dir, identity);
+    let w = &app.window;
+    tap(w, "Settings");
+    tap(w, "Sign in");
+    settle(w, |w| w.get_suite_state() == SUITE_SIGNED_IN);
+    tap(w, "Done");
+    tap(w, "Suite");
+    settle(w, AppWindow::get_suite_loaded);
+    app
+}
+
+#[test]
+fn the_suite_page_shows_servers_projects_and_jobs() {
+    let dir = tempfile::tempdir().unwrap();
+    let identity = Arc::new(FakeSuite::new());
+    let app = on_suite(dir.path(), &identity);
+    let w = &app.window;
+    assert_eq!(w.get_page(), super::PAGE_SUITE);
+    let shown = labels(w);
+    for expected in [
+        "Servers",
+        "hetzner-vc, Online, agent 1.1.0",
+        "vclubroom, Version 1.4.2 on hetzner-vc, last deploy succeeded 1 h ago",
+        "halite-cicd, Not deployed on ovh-1",
+        "vclubroom: Rollback to 1.4.1, Failed, by owner, yesterday",
+        "Up to date",
+    ] {
+        assert!(shown.iter().any(|l| l == expected), "{expected:?} not in {shown:?}");
+    }
+
+    identity.set_server_online("hetzner-vc", false);
+    tap(w, "Refresh");
+    settle(w, |w| has_label_starting(w, "hetzner-vc, Offline"));
+
+    // Back to the codes and locking: nothing from the suite stays on screen.
+    tap(w, "Codes");
+    assert_eq!(w.get_page(), PAGE_CODES);
+    tap(w, "Lock");
+    assert!(!w.get_suite_loaded());
+    assert!(!labels(w).iter().any(|l| l.contains("hetzner")));
+}
+
+#[test]
+fn an_expired_token_is_renewed_and_a_revoked_sign_in_signs_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let identity = Arc::new(FakeSuite::new());
+    let app = on_suite(dir.path(), &identity);
+    let w = &app.window;
+    let before = std::fs::read(dir.path().join("vault/signin.hal")).unwrap();
+
+    // CI/CD refuses the access token: the app renews it, reads again, and keeps the new
+    // refresh token (Halite ID rotated it).
+    identity.expire_access_tokens();
+    tap(w, "Refresh");
+    settle(w, |w| {
+        std::fs::read(dir.path().join("vault/signin.hal")).unwrap() != before && !w.get_suite_failed()
+    });
+    assert!(labels(w).iter().any(|l| l == "Up to date"), "{:?}", labels(w));
+
+    // An admin ends the sign-in: the next read signs out.
+    identity.revoke_everything();
+    identity.expire_access_tokens();
+    tap(w, "Refresh");
+    settle(w, |w| w.get_suite_state() == SUITE_SIGNED_OUT);
+    assert!(!w.get_suite_loaded());
+    assert!(labels(w).iter().any(|l| l == "Open Settings"));
     assert!(!dir.path().join("vault/signin.hal").exists());
 }

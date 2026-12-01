@@ -10,6 +10,13 @@ export struct CodeRow {
     code: string,
 }
 
+// A line on the Suite page: a server, a project or a job. `tone`: 0 normal, 1 good, 2 warning, 3 bad.
+export struct SuiteRow {
+    title: string,
+    detail: string,
+    tone: int,
+}
+
 global Tokens {
     out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
     out property <color> bg: dark ? #12141a : #f3f4f7;
@@ -96,6 +103,97 @@ component TopBar inherits HorizontalLayout {
     @children
 }
 
+component SuiteLine inherits Rectangle {
+    in property <SuiteRow> line;
+    background: Tokens.surface;
+    min-height: 56px;
+    accessible-role: text;
+    accessible-label: root.line.title + ", " + root.line.detail;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        Rectangle {
+            width: 10px;
+            height: 10px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 5px;
+            background: root.line.tone == 1 ? #2e9d5b : root.line.tone == 2 ? Tokens.warn : root.line.tone == 3 ? Tokens.bad : Tokens.border;
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                accessible-role: none;
+                text: root.line.title;
+                color: Tokens.text;
+                font-size: 16px;
+                wrap: word-wrap;
+            }
+            Text {
+                accessible-role: none;
+                text: root.line.detail;
+                color: Tokens.muted;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+component SectionTitle inherits HorizontalLayout {
+    in property <string> text;
+    padding-left: 16px;
+    padding-right: 16px;
+    min-height: 36px;
+    Text {
+        text: root.text;
+        color: Tokens.muted;
+        font-size: 14px;
+        font-weight: 600;
+        vertical-alignment: bottom;
+        accessible-role: AccessibleRole.text;
+    }
+}
+
+// Codes | Suite, at the bottom of both pages.
+component TabBar inherits HorizontalLayout {
+    in property <int> current; // 0 codes, 1 suite
+    callback codes();
+    callback suite();
+    height: 56px;
+    Rectangle {
+        horizontal-stretch: 1;
+        background: root.current == 0 ? Tokens.accent-soft : Tokens.surface;
+        accessible-role: button;
+        accessible-label: "Codes";
+        accessible-action-default => { root.codes(); }
+        Text {
+            accessible-role: none;
+            text: "Codes";
+            color: root.current == 0 ? Tokens.accent : Tokens.muted;
+            font-size: 16px;
+            font-weight: 600;
+        }
+        TouchArea { clicked => { root.codes(); } }
+    }
+    Rectangle {
+        horizontal-stretch: 1;
+        background: root.current == 1 ? Tokens.accent-soft : Tokens.surface;
+        accessible-role: button;
+        accessible-label: "Suite";
+        accessible-action-default => { root.suite(); }
+        Text {
+            accessible-role: none;
+            text: "Suite";
+            color: root.current == 1 ? Tokens.accent : Tokens.muted;
+            font-size: 16px;
+            font-weight: 600;
+        }
+        TouchArea { clicked => { root.suite(); } }
+    }
+}
+
 component SettingRow inherits Rectangle {
     in property <string> label;
     in property <string> hint;
@@ -138,7 +236,7 @@ export component AppWindow inherits Window {
     in property <[CodeRow]> rows;
     in property <int> seconds-left: 30;
     in property <string> version;
-    in-out property <int> page: 0; // 0 codes, 1 add, 2 settings, 3 setup, 4 locked, 5 key lost, 6 edit, 7 backup, 8 restore
+    in-out property <int> page: 0; // 0 codes, 1 add, 2 settings, 3 setup, 4 locked, 5 key lost, 6 edit, 7 backup, 8 restore, 9 suite
     in-out property <string> add-error;
     in-out property <string> toast;
     in-out property <bool> demo: false;
@@ -169,6 +267,12 @@ export component AppWindow inherits Window {
     in property <int> suite-state; // Halite ID: 0 signed out, 1 waiting for the browser, 2 signed in
     in property <string> suite-name; // who is signed in
     in-out property <string> suite-error;
+    in property <[SuiteRow]> servers;
+    in property <[SuiteRow]> projects;
+    in property <[SuiteRow]> jobs;
+    in property <string> suite-status; // when the dashboard was last read, or why it couldn't be
+    in property <bool> suite-loaded; // a dashboard has been read since signing in
+    in property <bool> suite-failed; // the last read failed (the lists are the previous ones)
 
     callback add-uri(string);
     callback copy(int);
@@ -192,7 +296,9 @@ export component AppWindow inherits Window {
     callback restore-now();
     callback suite-sign-in();
     callback suite-cancel();
-    callback suite-sign-out(); // a system prompt answered (the result waits in the app's mailbox)
+    callback suite-sign-out();
+    callback open-suite();
+    callback refresh-suite(); // a system prompt answered (the result waits in the app's mailbox)
 
     changed theme => {
         Palette.color-scheme = theme == 1 ? ColorScheme.light : theme == 2 ? ColorScheme.dark : ColorScheme.unknown;
@@ -362,6 +468,71 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
+            }
+            TabBar {
+                current: 0;
+                codes => { }
+                suite => { root.open-suite(); }
+            }
+        }
+
+        // Suite: servers, projects and the latest jobs from Halite CI/CD.
+        if root.page == 9: VerticalLayout {
+            TopBar {
+                title: "Suite";
+                if root.suite-state == 2: TextButton {
+                    text: "Refresh";
+                    clicked => { root.refresh-suite(); }
+                }
+            }
+            if root.suite-state != 2: VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                padding: 32px;
+                spacing: 16px;
+                Text {
+                    text: "Sign in to Halite ID to see your servers, projects and deploys.";
+                    color: Tokens.muted;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                PrimaryButton {
+                    text: "Open Settings";
+                    clicked => { root.page = 2; }
+                }
+            }
+            if root.suite-state == 2: Flickable {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 1px;
+                    padding-bottom: 16px;
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        Text {
+                            text: root.suite-status;
+                            color: root.suite-failed ? Tokens.bad : Tokens.muted;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                            accessible-role: text;
+                        }
+                    }
+                    if root.suite-loaded: VerticalLayout {
+                        spacing: 1px;
+                        SectionTitle { text: "Servers"; }
+                        for row in root.servers: SuiteLine { line: row; }
+                        SectionTitle { text: "Projects"; }
+                        for row in root.projects: SuiteLine { line: row; }
+                        SectionTitle { text: "Latest jobs"; }
+                        for row in root.jobs: SuiteLine { line: row; }
+                    }
+                }
+            }
+            TabBar {
+                current: 1;
+                codes => { root.page = 0; }
+                suite => { }
             }
         }
 
