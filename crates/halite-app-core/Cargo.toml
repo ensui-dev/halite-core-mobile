@@ -13,9 +13,12 @@ halite-auth.workspace = true
 ring.workspace = true
 argon2.workspace = true
 zeroize.workspace = true
+rqrr.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# Draws QR codes for the scanner's tests.
+qrcode.workspace = true
 
 [lints]
 workspace = true

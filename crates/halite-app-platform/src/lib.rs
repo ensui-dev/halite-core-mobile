@@ -154,6 +154,19 @@ impl Platform {
         self.inner.share_file(name, bytes)
     }
 
+    /// Whether the device has a camera to scan QR codes with.
+    #[must_use]
+    pub fn has_camera(&self) -> bool {
+        self.inner.has_camera()
+    }
+
+    /// Opens the camera to scan a setup QR code. Frames are decoded in Rust as they arrive;
+    /// `done` gets the first `otpauth://` link's bytes (wrap them in `Zeroizing`: they hold
+    /// the secret), or Cancelled when the user backs out, or why the camera couldn't run.
+    pub fn scan_qr(&self, done: Done) {
+        self.inner.scan_qr(done);
+    }
+
     /// Blocks (or allows) screenshots and the app's preview in the recent-apps view.
     ///
     /// # Errors

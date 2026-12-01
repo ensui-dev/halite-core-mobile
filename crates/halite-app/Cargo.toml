@@ -19,6 +19,7 @@ path = "src/main.rs"
 [dependencies]
 halite-app-core = { path = "../halite-app-core" }
 halite-app-platform = { path = "../halite-app-platform" }
+zeroize.workspace = true
 
 # Desktop: winit + femtovg, with accessibility (AccessKit) for screen readers.
 [target.'cfg(not(target_os = "android"))'.dependencies]

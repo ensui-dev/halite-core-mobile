@@ -43,3 +43,9 @@ path = "fuzz_targets/backup_file.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "qr_frame"
+path = "fuzz_targets/qr_frame.rs"
+test = false
+doc = false

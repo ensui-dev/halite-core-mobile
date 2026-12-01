@@ -20,6 +20,7 @@ use halite_app_core::{Accounts, DataKey, unix_now};
 use halite_app_platform::Platform;
 use session::{BackupNeed, Created, Phase, Session, SessionError};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use zeroize::Zeroizing;
 
 /// Code Slint generates from `ui/app.slint` (not ours to lint).
 #[allow(missing_docs, clippy::all, clippy::pedantic)]
@@ -82,6 +83,8 @@ enum Outcome {
     Picked(Result<Vec<u8>, SessionError>),
     /// A backup was decrypted (off the event loop).
     Decrypted(Result<Accounts, SessionError>),
+    /// The scanner found a setup link (it holds the secret), or ended without one.
+    Scanned(Result<Zeroizing<String>, SessionError>),
 }
 
 type Mailbox = Arc<Mutex<Option<Outcome>>>;
@@ -282,11 +285,45 @@ fn build(
         })
     };
 
+    // Adds an account from a setup link, pasted or scanned.
+    let add_link = {
+        let (weak, state, refresh) = (app.as_weak(), state.clone(), refresh.clone());
+        Rc::new(move |uri: &str| {
+            let Some(app) = weak.upgrade() else { return };
+            let added = state.borrow_mut().session.add_uri(uri);
+            match added {
+                Ok(_) => {
+                    state.borrow_mut().show_demo = false;
+                    app.set_demo(false);
+                    app.set_add_error(SharedString::new());
+                    app.set_add_text(SharedString::new());
+                    refresh(true);
+                    if state.borrow().session.backup_need() == BackupNeed::First {
+                        // The first account: a backup is required now (the owner's decision).
+                        app.set_backup_required(true);
+                        app.set_backup_error(SharedString::new());
+                        app.set_page(PAGE_BACKUP);
+                    } else {
+                        app.set_page(PAGE_CODES);
+                        show_toast(&app, "Account added");
+                    }
+                }
+                Err(e) => app.set_add_error(e.to_string().into()),
+            }
+        })
+    };
+
     // A prompt's answer arrives through the mailbox; this finishes the step on the loop.
     let mailbox: Mailbox = Arc::default();
     {
-        let (weak, state, show_phase, mailbox, platform) =
-            (app.as_weak(), state.clone(), show_phase.clone(), mailbox.clone(), platform.clone());
+        let (weak, state, show_phase, mailbox, platform, add_link) = (
+            app.as_weak(),
+            state.clone(),
+            show_phase.clone(),
+            mailbox.clone(),
+            platform.clone(),
+            add_link.clone(),
+        );
         app.on_prompt_done(move || {
             let Some(app) = weak.upgrade() else { return };
             let Some(outcome) = mailbox.lock().ok().and_then(|mut m| m.take()) else { return };
@@ -299,6 +336,11 @@ fn build(
                 Outcome::Saved(r) => return backup_saved(&app, r, &state),
                 Outcome::Picked(f) => return restore_picked(&app, f, &state),
                 Outcome::Decrypted(a) => return restore_decrypted(&app, a, &state, &mailbox),
+                Outcome::Scanned(Ok(link)) => return add_link(&link),
+                Outcome::Scanned(Err(SessionError::Auth(halite_app_platform::AuthError::Cancelled))) => {
+                    return;
+                }
+                Outcome::Scanned(Err(e)) => return app.set_add_error(e.to_string().into()),
             };
             finish(&app, result, &show_phase);
         });
@@ -398,30 +440,8 @@ fn build(
         });
     }
     {
-        let (weak, state, refresh) = (app.as_weak(), state.clone(), refresh.clone());
-        app.on_add_uri(move |uri| {
-            let Some(app) = weak.upgrade() else { return };
-            let added = state.borrow_mut().session.add_uri(&uri);
-            match added {
-                Ok(_) => {
-                    state.borrow_mut().show_demo = false;
-                    app.set_demo(false);
-                    app.set_add_error(SharedString::new());
-                    app.set_add_text(SharedString::new());
-                    refresh(true);
-                    if state.borrow().session.backup_need() == BackupNeed::First {
-                        // The first account: a backup is required now (the owner's decision).
-                        app.set_backup_required(true);
-                        app.set_backup_error(SharedString::new());
-                        app.set_page(PAGE_BACKUP);
-                    } else {
-                        app.set_page(PAGE_CODES);
-                        show_toast(&app, "Account added");
-                    }
-                }
-                Err(e) => app.set_add_error(e.to_string().into()),
-            }
-        });
+        let add_link = add_link.clone();
+        app.on_add_uri(move |uri| add_link(&uri));
     }
     {
         let (state, refresh) = (state.clone(), refresh.clone());
@@ -521,12 +541,21 @@ fn build(
             }
         });
     }
+    app.set_can_scan(platform.has_camera());
     {
-        let weak = app.as_weak();
+        let (weak, platform, mailbox) = (app.as_weak(), platform.clone(), mailbox.clone());
         app.on_scan(move || {
-            if let Some(app) = weak.upgrade() {
-                show_toast(&app, "Scanning comes next (M1-S6)");
-            }
+            let Some(app) = weak.upgrade() else { return };
+            app.set_add_error(SharedString::new());
+            let (weak2, mailbox2) = (weak.clone(), mailbox.clone());
+            platform.scan_qr(Box::new(move |link| {
+                let link = link.map(Zeroizing::new).map_err(SessionError::Auth).and_then(|bytes| {
+                    std::str::from_utf8(&bytes)
+                        .map(|text| Zeroizing::new(text.to_owned()))
+                        .map_err(|_| SessionError::Platform("the QR code isn't text".into()))
+                });
+                deliver(&mailbox2, &weak2, Outcome::Scanned(link));
+            }));
         });
     }
 

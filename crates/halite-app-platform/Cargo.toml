@@ -10,6 +10,9 @@ publish.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni.workspace = true
+# Camera frames are decoded here, in Rust: the setup link never passes through Java.
+halite-app-core = { path = "../halite-app-core" }
+zeroize.workspace = true
 # The same android-activity Slint's Android backend uses (one crate in the build).
 android-activity = { version = "0.6.1", features = ["native-activity"] }
 

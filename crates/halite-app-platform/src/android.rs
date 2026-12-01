@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use jni::objects::{GlobalRef, JByteArray, JClass, JObject, JString, JValue};
-use jni::sys::{jint, jlong};
+use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jint, jlong};
 use jni::{JNIEnv, JavaVM, NativeMethod};
 
 use crate::{AuthError, Availability, Done, Error, Prompt};
@@ -57,6 +57,43 @@ fn jerr(env: &mut JNIEnv<'_>, e: &jni::errors::Error) -> Error {
         return Error(text);
     }
     Error(e.to_string())
+}
+
+/// `Bridge.nativeFrame(long id, byte[] luma, int length, int width, int height, int rowStride)`:
+/// a camera frame's brightness plane, from `ScanActivity`'s camera thread. Decodes it and,
+/// on an `otpauth://` link, hands the link to the scan's [`Done`] and returns true (the
+/// scanner closes). The link never goes back to Java.
+extern "system" fn native_frame<'local>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    luma: JByteArray<'local>,
+    length: jint,
+    width: jint,
+    height: jint,
+    row_stride: jint,
+) -> jboolean {
+    // The scan already ended (cancelled, or a frame already matched): close the scanner.
+    if !pending().lock().is_ok_and(|p| p.contains_key(&id)) {
+        return JNI_TRUE;
+    }
+    let (Ok(length), Ok(width), Ok(height), Ok(row_stride)) = (
+        usize::try_from(length),
+        usize::try_from(width),
+        usize::try_from(height),
+        usize::try_from(row_stride),
+    ) else {
+        return JNI_FALSE;
+    };
+    // The frame may show the secret: wipe the copy when done.
+    let Ok(mut pixels) = env.convert_byte_array(&luma).map(zeroize::Zeroizing::new) else { return JNI_FALSE };
+    pixels.truncate(length);
+    let frame = halite_app_core::qr::Frame { width, height, row_stride, luma: &pixels };
+    let Some(link) = halite_app_core::qr::find_otpauth(&frame) else { return JNI_FALSE };
+    if let Some(done) = pending().lock().ok().and_then(|mut p| p.remove(&id)) {
+        done(Ok(link.as_bytes().to_vec()));
+    }
+    JNI_TRUE
 }
 
 /// `Bridge.nativeResult(long id, int status, byte[] data, String message)`.
@@ -109,11 +146,18 @@ impl Android {
             let class = JClass::from(class);
             env.register_native_methods(
                 &class,
-                &[NativeMethod {
-                    name: "nativeResult".into(),
-                    sig: "(JI[BLjava/lang/String;)V".into(),
-                    fn_ptr: native_result as *mut c_void,
-                }],
+                &[
+                    NativeMethod {
+                        name: "nativeResult".into(),
+                        sig: "(JI[BLjava/lang/String;)V".into(),
+                        fn_ptr: native_result as *mut c_void,
+                    },
+                    NativeMethod {
+                        name: "nativeFrame".into(),
+                        sig: "(J[BIIII)Z".into(),
+                        fn_ptr: native_frame as *mut c_void,
+                    },
+                ],
             )?;
             Ok((env.new_global_ref(&activity)?, env.new_global_ref(&class)?))
         })();
@@ -275,6 +319,31 @@ impl Android {
             env.call_static_method(
                 class,
                 "openDocument",
+                "(Landroid/app/Activity;J)V",
+                &[JValue::Object(activity), JValue::Long(id)],
+            )?;
+            Ok(())
+        });
+    }
+
+    pub fn has_camera(&self) -> bool {
+        self.with_env(|env, class, activity| {
+            env.call_static_method(
+                class,
+                "hasCamera",
+                "(Landroid/app/Activity;)Z",
+                &[JValue::Object(activity)],
+            )?
+            .z()
+        })
+        .unwrap_or(false)
+    }
+
+    pub fn scan_qr(&self, done: Done) {
+        self.pending_call(done, |env, class, activity, id| {
+            env.call_static_method(
+                class,
+                "scanQr",
                 "(Landroid/app/Activity;J)V",
                 &[JValue::Object(activity), JValue::Long(id)],
             )?;
