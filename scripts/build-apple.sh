@@ -9,9 +9,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
-# The same minimums as apple/Package.swift (iOS 17 is a placeholder until the owner picks
-# the iOS minimum), so the Rust objects link without version warnings.
-export IPHONEOS_DEPLOYMENT_TARGET=17.0
+# The same minimums as apple/Package.swift (iOS 26: owner decision DM5), so the Rust
+# objects link without version warnings.
+export IPHONEOS_DEPLOYMENT_TARGET=26.0
 export MACOSX_DEPLOYMENT_TARGET=14.0
 CARGO=${CARGO:-cargo}
 command -v "$CARGO" >/dev/null || CARGO="$HOME/.cargo/bin/cargo"

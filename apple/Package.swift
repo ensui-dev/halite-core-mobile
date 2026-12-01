@@ -6,8 +6,8 @@ import PackageDescription
 
 let package = Package(
     name: "HaliteCore",
-    // iOS 17: a placeholder until the owner picks the iOS minimum (macOS only runs the tests).
-    platforms: [.iOS(.v17), .macOS(.v14)],
+    // iOS 26 (owner decision DM5: one look, Liquid Glass); macOS only runs the tests.
+    platforms: [.iOS("26.0"), .macOS(.v14)],
     products: [
         .library(name: "HaliteCore", targets: ["HaliteCore"]),
     ],
