@@ -20,6 +20,8 @@ ring = "0.17.14"
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
 zeroize = { version = "1.9.2", features = ["std"] }
 tempfile = "3"
+rqrr = { version = "0.11.0", default-features = false }
+qrcode = { version = "0.15.0", default-features = false }
 halite-auth = { git = "https://github.com/ensui-dev/halite-common", rev = "abd47b52fff67f2067c9628d38aaee82cdcf9f7f" }
 
 [workspace.lints.rust]
