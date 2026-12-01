@@ -111,6 +111,18 @@ impl Platform {
         Self { inner: desktop::Desktop::default() }
     }
 
+    /// The desktop stand-in with a "browser": `browser` gets the sign-in URL and returns
+    /// the URL the browser would come back on (e.g. from the fake Halite ID), or why not.
+    #[cfg(not(target_os = "android"))]
+    #[must_use]
+    pub fn with_browser(
+        mut self,
+        browser: impl Fn(&str) -> Result<String, String> + Send + Sync + 'static,
+    ) -> Self {
+        self.inner.browser = Some(Box::new(browser));
+        self
+    }
+
     /// The desktop stand-in, keeping its unprotected key in `file` so a development vault
     /// can be reopened after a restart. Development only.
     #[cfg(not(target_os = "android"))]
@@ -165,6 +177,20 @@ impl Platform {
     /// the secret), or Cancelled when the user backs out, or why the camera couldn't run.
     pub fn scan_qr(&self, done: Done) {
         self.inner.scan_qr(done);
+    }
+
+    /// Opens `url` (Halite ID's sign-in page) in the browser. When Halite ID sends the
+    /// browser back to the app's redirect URI (an App Link), `done` gets that URL's bytes;
+    /// Cancelled after [`Platform::cancel_sign_in`]. One sign-in at a time: a new one ends
+    /// the previous one as cancelled.
+    pub fn sign_in(&self, url: &str, done: Done) {
+        self.inner.sign_in(url, done);
+    }
+
+    /// Gives up on the sign-in waiting for the browser (its `done` gets Cancelled); a late
+    /// answer from the browser is then ignored.
+    pub fn cancel_sign_in(&self) {
+        self.inner.cancel_sign_in();
     }
 
     /// Blocks (or allows) screenshots and the app's preview in the recent-apps view.

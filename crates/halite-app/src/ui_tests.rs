@@ -11,13 +11,16 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use std::sync::Arc;
+
+use halite_app_net::fake::{self, FakeIdentity};
 use halite_app_platform::Platform;
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementRoot};
 use slint::ComponentHandle;
 
 use super::{
     App, AppWindow, Lifecycle, PAGE_BACKUP, PAGE_CODES, PAGE_EDIT, PAGE_KEY_LOST, PAGE_LOCKED, PAGE_RESTORE,
-    PAGE_SETUP, build,
+    PAGE_SETUP, SUITE_SIGNED_IN, SUITE_SIGNED_OUT, Suite, build,
 };
 
 const GITHUB: &str = "otpauth://totp/GitHub:me@example.net?secret=JBSWY3DPEHPK3PXP&issuer=GitHub";
@@ -32,12 +35,21 @@ fn init() {
     }
 }
 
-/// The app on a vault in `dir`, as if just launched.
+/// The app on a vault in `dir`, as if just launched, with its own fake Halite ID.
 fn launch(dir: &Path) -> App {
+    launch_with(dir, &Arc::new(FakeIdentity::new()))
+}
+
+/// The app on a vault in `dir`, signing in to `identity`.
+fn launch_with(dir: &Path, identity: &Arc<FakeIdentity>) -> App {
     init();
+    let browser = identity.clone();
+    let platform =
+        Platform::desktop_persistent(dir.join("keystore")).with_browser(move |url| browser.authorize(url));
     let app = build(
-        Platform::desktop_persistent(dir.join("keystore")),
+        platform,
         dir.join("vault"),
+        &Suite::new(identity.clone(), fake::config()),
         &Rc::new(Lifecycle::default()),
     )
     .expect("the window builds");
@@ -101,7 +113,11 @@ fn has_label_starting(app: &AppWindow, prefix: &str) -> bool {
 
 /// First start to an unlocked vault with GitHub in it and the required backup saved.
 fn set_up_with_backup(dir: &Path) -> App {
-    let app = launch(dir);
+    set_up_with_backup_on(dir, &Arc::new(FakeIdentity::new()))
+}
+
+fn set_up_with_backup_on(dir: &Path, identity: &Arc<FakeIdentity>) -> App {
+    let app = launch_with(dir, identity);
     let w = &app.window;
     assert_eq!(w.get_page(), PAGE_SETUP);
     tap(w, "Create my vault");
@@ -262,4 +278,81 @@ fn every_button_on_the_main_screens_has_a_label() {
     assert_eq!(unlabelled(w), 0, "codes");
     tap(w, "Settings");
     assert_eq!(unlabelled(w), 0, "settings");
+}
+
+#[test]
+fn signing_in_to_halite_id_is_kept_encrypted_and_signing_out_ends_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let identity = Arc::new(FakeIdentity::new());
+    let app = set_up_with_backup_on(dir.path(), &identity);
+    let w = &app.window;
+
+    tap(w, "Settings");
+    assert!(labels(w).iter().any(|l| l == "Sign in to see your servers, projects and deploys."));
+    tap(w, "Sign in");
+    settle(w, |w| w.get_suite_state() == SUITE_SIGNED_IN);
+    assert!(labels(w).iter().any(|l| l == "Signed in as owner."), "{:?}", labels(w));
+    let file = std::fs::read(dir.path().join("vault/signin.hal")).unwrap();
+    assert!(!String::from_utf8_lossy(&file).contains("hrt_"), "the tokens are encrypted");
+
+    // Locked and restarted: still signed in once unlocked, and nothing shows while locked.
+    drop(app);
+    let app = launch_with(dir.path(), &identity);
+    let w = &app.window;
+    assert_eq!(w.get_suite_name(), "");
+    tap(w, "Unlock");
+    settle(w, on_page(PAGE_CODES));
+    assert_eq!(w.get_suite_state(), SUITE_SIGNED_IN);
+    assert_eq!(w.get_suite_name(), "owner");
+
+    tap(w, "Settings");
+    tap(w, "Sign out");
+    assert_eq!(w.get_suite_state(), SUITE_SIGNED_OUT);
+    assert!(!dir.path().join("vault/signin.hal").exists(), "the tokens are gone");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while identity.revoked_count() == 0 {
+        assert!(Instant::now() < deadline, "Halite ID was never told");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_declined_sign_in_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let identity = Arc::new(FakeIdentity::new());
+    let app = set_up_with_backup_on(dir.path(), &identity);
+    let w = &app.window;
+    identity.deny_next();
+    tap(w, "Settings");
+    tap(w, "Sign in");
+    settle(w, |w| !w.get_suite_error().is_empty());
+    assert_eq!(w.get_suite_state(), SUITE_SIGNED_OUT);
+    assert!(w.get_suite_error().contains("You declined."), "{}", w.get_suite_error());
+    assert!(labels(w).iter().any(|l| l == "Sign in"), "can try again");
+}
+
+#[test]
+fn a_restored_vault_starts_signed_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let identity = Arc::new(FakeIdentity::new());
+    let app = set_up_with_backup_on(dir.path(), &identity);
+    tap(&app.window, "Settings");
+    tap(&app.window, "Sign in");
+    settle(&app.window, |w| w.get_suite_state() == SUITE_SIGNED_IN);
+    drop(app);
+
+    // New fingerprint: the key is gone; restoring makes a new key, so the old sign-in can't open.
+    std::fs::remove_file(dir.path().join("keystore")).unwrap();
+    let app = launch_with(dir.path(), &identity);
+    let w = &app.window;
+    tap(w, "Unlock");
+    settle(w, on_page(PAGE_KEY_LOST));
+    tap(w, "Restore a backup");
+    tap(w, "Choose backup file");
+    settle(w, AppWindow::get_restore_file_chosen);
+    type_into(w, "Backup passphrase", PASSPHRASE);
+    tap(w, "Restore");
+    settle(w, on_page(PAGE_CODES));
+    assert_eq!(w.get_suite_state(), SUITE_SIGNED_OUT);
+    assert!(!dir.path().join("vault/signin.hal").exists());
 }

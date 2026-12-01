@@ -166,6 +166,9 @@ export component AppWindow inherits Window {
     in-out property <string> restore-pass;
     in-out property <string> restore-error;
     in-out property <bool> restore-file-chosen;
+    in property <int> suite-state; // Halite ID: 0 signed out, 1 waiting for the browser, 2 signed in
+    in property <string> suite-name; // who is signed in
+    in-out property <string> suite-error;
 
     callback add-uri(string);
     callback copy(int);
@@ -186,7 +189,10 @@ export component AppWindow inherits Window {
     callback backup-share();
     callback open-restore();
     callback choose-restore-file();
-    callback restore-now(); // a system prompt answered (the result waits in the app's mailbox)
+    callback restore-now();
+    callback suite-sign-in();
+    callback suite-cancel();
+    callback suite-sign-out(); // a system prompt answered (the result waits in the app's mailbox)
 
     changed theme => {
         Palette.color-scheme = theme == 1 ? ColorScheme.light : theme == 2 ? ColorScheme.dark : ColorScheme.unknown;
@@ -443,6 +449,25 @@ export component AppWindow inherits Window {
                             checked <=> root.demo;
                             accessible-label: "Show 200 demo accounts";
                             toggled => { root.demo-toggled(self.checked); }
+                        }
+                    }
+                    SettingRow {
+                        label: "Halite ID";
+                        hint: root.suite-error != "" ? root.suite-error
+                            : root.suite-state == 2 ? "Signed in as " + root.suite-name + "."
+                            : root.suite-state == 1 ? "Finish signing in in your browser."
+                            : "Sign in to see your servers, projects and deploys.";
+                        if root.suite-state == 0: TextButton {
+                            text: "Sign in";
+                            clicked => { root.suite-sign-in(); }
+                        }
+                        if root.suite-state == 1: TextButton {
+                            text: "Cancel sign-in";
+                            clicked => { root.suite-cancel(); }
+                        }
+                        if root.suite-state == 2: TextButton {
+                            text: "Sign out";
+                            clicked => { root.suite-sign-out(); }
                         }
                     }
                     SettingRow {

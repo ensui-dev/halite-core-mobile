@@ -83,7 +83,7 @@ jobs:
         run: |
           TC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export CC_aarch64_linux_android="$TC/aarch64-linux-android30-clang" AR_aarch64_linux_android="$TC/llvm-ar"
-          cargo clippy -p halite-app -p halite-app-platform --lib --target aarch64-linux-android --locked -- -D warnings
+          cargo clippy -p halite-app -p halite-app-platform -p halite-app-net --lib --target aarch64-linux-android --locked -- -D warnings
       - name: Build the APK (unsigned)
         run: android/build.sh release
       - name: Keep the APK

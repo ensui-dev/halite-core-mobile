@@ -302,6 +302,15 @@ impl FakeIdentity {
         }
     }
 
+    /// How many sign-ins have been revoked (each counted once).
+    pub fn revoked_count(&self) -> usize {
+        let s = self.lock();
+        let mut families = s.revoked.clone();
+        families.sort_unstable();
+        families.dedup();
+        families.len()
+    }
+
     /// Whether the sign-in a refresh token belongs to has been revoked.
     pub fn is_revoked(&self, refresh_token: &str) -> bool {
         let s = self.lock();

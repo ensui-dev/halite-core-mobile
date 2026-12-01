@@ -39,6 +39,8 @@ pub struct Android {
     vm: JavaVM,
     activity: GlobalRef,
     bridge: GlobalRef,
+    /// The request id of the sign-in waiting for the browser, if any.
+    sign_in: Mutex<Option<i64>>,
 }
 
 fn jerr(env: &mut JNIEnv<'_>, e: &jni::errors::Error) -> Error {
@@ -163,7 +165,7 @@ impl Android {
         })();
         let (activity, bridge) = result.map_err(|e| jerr(&mut env, &e))?;
         drop(env);
-        Ok(Self { vm, activity, bridge })
+        Ok(Self { vm, activity, bridge, sign_in: Mutex::new(None) })
     }
 
     fn with_env<T>(
@@ -282,13 +284,13 @@ impl Android {
         }
     }
 
-    /// Registers `done` and runs `call` with its request id; if the call fails, answers
-    /// `done` with the error at once.
+    /// Registers `done` and runs `call` with its request id (returned); if the call fails,
+    /// answers `done` with the error at once.
     fn pending_call(
         &self,
         done: Done,
         call: impl FnOnce(&mut JNIEnv<'_>, &JClass<'_>, &JObject<'_>, jlong) -> jni::errors::Result<()>,
-    ) {
+    ) -> i64 {
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         if let Ok(mut p) = pending().lock() {
             p.insert(id, done);
@@ -298,6 +300,7 @@ impl Android {
         {
             done(Err(AuthError::Failed(e.0)));
         }
+        id
     }
 
     pub fn save_document(&self, name: &str, bytes: &[u8], done: Done) {
@@ -349,6 +352,30 @@ impl Android {
             )?;
             Ok(())
         });
+    }
+
+    pub fn sign_in(&self, url: &str, done: Done) {
+        self.cancel_sign_in();
+        let id = self.pending_call(done, |env, class, activity, id| {
+            let url = env.new_string(url)?;
+            env.call_static_method(
+                class,
+                "signIn",
+                "(Landroid/app/Activity;JLjava/lang/String;)V",
+                &[JValue::Object(activity), JValue::Long(id), JValue::Object(&url)],
+            )?;
+            Ok(())
+        });
+        if let Ok(mut s) = self.sign_in.lock() {
+            *s = Some(id);
+        }
+    }
+
+    pub fn cancel_sign_in(&self) {
+        let id = self.sign_in.lock().ok().and_then(|mut s| s.take());
+        if let Some(done) = id.and_then(|id| pending().lock().ok().and_then(|mut p| p.remove(&id))) {
+            done(Err(AuthError::Cancelled));
+        }
     }
 
     pub fn share_file(&self, name: &str, bytes: &[u8]) -> Result<(), Error> {

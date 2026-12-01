@@ -19,10 +19,13 @@ path = "src/main.rs"
 [dependencies]
 halite-app-core = { path = "../halite-app-core" }
 halite-app-platform = { path = "../halite-app-platform" }
+halite-app-net = { path = "../halite-app-net" }
 zeroize.workspace = true
 
-# Desktop: winit + femtovg, with accessibility (AccessKit) for screen readers.
+# Desktop: winit + femtovg, with accessibility (AccessKit) for screen readers. The desktop
+# signs in to the in-memory Halite ID (halite-app-net's "fake"): development only.
 [target.'cfg(not(target_os = "android"))'.dependencies]
+halite-app-net = { path = "../halite-app-net", features = ["fake"] }
 slint = { workspace = true, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "accessibility"] }
 
 # Android: android-activity backend (Skia), accessibility through AccessKit.

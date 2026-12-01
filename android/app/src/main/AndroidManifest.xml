@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Signing in through Halite ID and the suite dashboard (HTTPS only). -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- Scanning setup QR codes (asked for when the scanner opens; never needed otherwise). -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
@@ -12,6 +14,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
+        android:usesCleartextTraffic="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules">
         <!-- The Rust app: HaliteActivity (a NativeActivity) loads libhalite_app.so. -->
@@ -32,6 +35,23 @@
             android:name=".ScanActivity"
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <!-- Halite ID's sign-in comes back here (a verified App Link: Halite ID serves
+             /.well-known/assetlinks.json with this app's signing certificate). -->
+        <activity
+            android:name=".SignInActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="dev.ensui.halite.signin"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="halite-id.ensui.dev" android:path="/app/callback" />
+            </intent-filter>
+        </activity>
         <!-- Serves a shared backup file to the app the user picks (temporary grant only). -->
         <provider
             android:name=".ShareProvider"

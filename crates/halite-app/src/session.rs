@@ -96,7 +96,12 @@ pub enum BackupNeed {
 struct Open {
     key: DataKey,
     accounts: Accounts,
+    /// The Halite ID sign-in, if any.
+    suite: Option<halite_app_net::Session>,
 }
+
+/// The sign-in file's first bytes.
+const SIGNIN_MAGIC: &[u8; 4] = b"HALS";
 
 /// The vault session.
 pub struct Session {
@@ -201,7 +206,9 @@ impl Session {
             // Everything came from a backup: it's already backed up.
             self.store.set_backup_pending(false).map_err(SessionError::Vault)?;
         }
-        self.open = Some(Open { key: created.key, accounts: created.accounts });
+        // A new data key: a sign-in sealed under the old one can't be opened any more.
+        let _ = std::fs::remove_file(self.store.signin_path());
+        self.open = Some(Open { key: created.key, accounts: created.accounts, suite: None });
         Ok(())
     }
 
@@ -271,7 +278,52 @@ impl Session {
             .map_err(SessionError::Vault)?
             .ok_or(SessionError::Vault(VaultError::Io("the vault disappeared".into())))?;
         let accounts = vault::open(&key, &stored.vault_file).map_err(SessionError::Vault)?;
-        self.open = Some(Open { key, accounts });
+        let suite = self.load_suite(&key);
+        self.open = Some(Open { key, accounts, suite });
+        Ok(())
+    }
+
+    /// The sign-in kept under `key`, if it opens. One that doesn't (sealed under an older
+    /// key, e.g. before a restore) is deleted: the person signs in again.
+    fn load_suite(&self, key: &DataKey) -> Option<halite_app_net::Session> {
+        let path = self.store.signin_path();
+        let file = std::fs::read(&path).ok()?;
+        let session = vault::open_blob(key, SIGNIN_MAGIC, &file)
+            .ok()
+            .and_then(|plain| halite_app_net::Session::from_bytes(&plain));
+        if session.is_none() {
+            let _ = std::fs::remove_file(&path);
+        }
+        session
+    }
+
+    /// The Halite ID sign-in, while unlocked.
+    #[must_use]
+    pub fn suite(&self) -> Option<&halite_app_net::Session> {
+        self.open.as_ref()?.suite.as_ref()
+    }
+
+    /// Keeps a new (or renewed) sign-in, encrypted under the vault's key; `None` signs out
+    /// (the file is deleted).
+    ///
+    /// # Errors
+    /// Not unlocked, or the file can't be written.
+    pub fn set_suite(&mut self, session: Option<halite_app_net::Session>) -> Result<(), SessionError> {
+        let open = self.open.as_mut().ok_or(SessionError::NotUnlocked)?;
+        let path = self.store.signin_path();
+        match &session {
+            Some(s) => {
+                let file =
+                    vault::seal_blob(&open.key, SIGNIN_MAGIC, &s.to_bytes()).map_err(SessionError::Vault)?;
+                vault::write_atomic(&path, &file).map_err(SessionError::Vault)?;
+            }
+            None => match std::fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(SessionError::Vault(VaultError::Io(e.to_string()))),
+            },
+        }
+        open.suite = session;
         Ok(())
     }
 

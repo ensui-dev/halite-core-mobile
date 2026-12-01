@@ -1756,6 +1756,7 @@ name = "halite-app"
 version = "0.1.0"
 dependencies = [
  "halite-app-core",
+ "halite-app-net",
  "halite-app-platform",
  "i-slint-backend-testing",
  "slint",
