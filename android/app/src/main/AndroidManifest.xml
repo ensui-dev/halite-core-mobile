@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The app's Keystore keys are used behind BiometricPrompt (fingerprint, face
+         or the screen-lock PIN): Android refuses the prompt without this. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Signing in through Halite ID and the suite dashboard (HTTPS only). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Scanning setup QR codes (asked for when the scanner opens; never needed otherwise). -->
