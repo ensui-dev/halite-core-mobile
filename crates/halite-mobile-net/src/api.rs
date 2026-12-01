@@ -66,7 +66,8 @@ pub struct Job {
     pub kind: String,
     /// The version deployed.
     pub version: String,
-    /// `sent`, `running`, `succeeded`, `failed`, `lost` or `abandoned`.
+    /// CI/CD's state: `sent`, `running`, `lost` (the agent lost contact mid-job; not
+    /// finished), `succeeded`, `failed`, `rejected` or `broken`. See [`JobPhase`].
     pub state: String,
     /// Who started it.
     pub by: String,
@@ -75,6 +76,42 @@ pub struct Job {
     /// When it ended.
     #[serde(default)]
     pub finished_at: Option<u64>,
+    /// CI/CD's note about it (why it failed, …), if any.
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
+/// What a job's state means for the person looking at it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobPhase {
+    /// Sent to the server's agent, or running.
+    Running,
+    /// The agent lost contact mid-job: unknown outcome, still counted as unfinished. An
+    /// admin can abandon it.
+    Lost,
+    /// Done.
+    Succeeded,
+    /// Failed, refused (`rejected`) or impossible (`broken`).
+    Failed,
+}
+
+impl Job {
+    /// What the state means.
+    #[must_use]
+    pub fn phase(&self) -> JobPhase {
+        match self.state.as_str() {
+            "succeeded" => JobPhase::Succeeded,
+            "lost" => JobPhase::Lost,
+            "failed" | "rejected" | "broken" => JobPhase::Failed,
+            _ => JobPhase::Running,
+        }
+    }
+
+    /// Whether this person may abandon it: CI/CD allows it for admins, on lost jobs only.
+    #[must_use]
+    pub fn can_abandon(&self, is_admin: bool) -> bool {
+        is_admin && self.phase() == JobPhase::Lost
+    }
 }
 
 /// A page of jobs, newest first.
@@ -212,6 +249,15 @@ pub fn idempotency_key() -> String {
         h
     });
     format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
+}
+
+/// The one version a rollback can go to: the release before the live one (CI/CD rolls
+/// back to the previous release, not to any version). Versions come newest first.
+#[must_use]
+pub fn rollback_target(detail: &ProjectDetail) -> Option<&Version> {
+    let current = detail.project.current_version.as_deref()?;
+    let at = detail.versions.iter().position(|v| v.version == current)?;
+    detail.versions.get(at + 1)
 }
 
 /// Ids may come as numbers or strings; the app keeps them as text.
@@ -433,6 +479,41 @@ impl Api {
         Ok(Prepared { action, nonce, input, idempotency_key: idempotency_key() })
     }
 
+    /// Prepares `previous` again for a retry (after a timeout, or a `409 in_progress`): a
+    /// fresh nonce and so a fresh signature (a new prompt), the same idempotency key, so
+    /// CI/CD does it once and answers the retry with the first result.
+    ///
+    /// # Errors
+    /// See [`ApiError`].
+    pub fn prepare_again(
+        &self,
+        transport: &dyn Transport,
+        token: &str,
+        previous: &Prepared,
+        key_id: &str,
+        jti: &str,
+    ) -> Result<Prepared, ApiError> {
+        let mut next = self.prepare(transport, token, previous.action.clone(), key_id, jti)?;
+        next.idempotency_key.clone_from(&previous.idempotency_key);
+        Ok(next)
+    }
+
+    /// A page of jobs, newest first: the first page, or the one after job `before`.
+    ///
+    /// # Errors
+    /// See [`ApiError`].
+    pub fn jobs(
+        &self,
+        transport: &dyn Transport,
+        token: &str,
+        before: Option<&str>,
+    ) -> Result<JobPage, ApiError> {
+        match before {
+            Some(id) => self.get(transport, token, &format!("/jobs?before={}", crate::form::encode(id))),
+            None => self.get(transport, token, "/jobs"),
+        }
+    }
+
     /// Sends a prepared action with the device key's DER signature. Returns the job it
     /// started, if any.
     ///
@@ -455,7 +536,11 @@ impl Api {
             ("idempotency-key".into(), prepared.idempotency_key.clone()),
         ];
         let answer = self.post(transport, token, &path, body, headers)?;
-        Ok(id_field(&answer, "job_id").ok())
+        // Deploy and rollback answer 202 with the new job; abandon answers 200 with the job.
+        Ok(match prepared.action {
+            Action::Abandon { .. } => None,
+            _ => id_field(&answer, "id").or_else(|_| id_field(&answer, "job_id")).ok(),
+        })
     }
 
     /// The path part of the base URL (e.g. `/api/v1`), as the server sees requests.
@@ -611,7 +696,8 @@ mod tests {
         let api = Api::new(&fake::config().resource);
         let token = token(&suite);
         let p = api.project(&suite, &token, "vclubroom").unwrap();
-        assert_eq!(p.project.current_version.as_deref(), Some("1.4.2"));
+        assert_eq!(p.project.current_version.as_deref(), Some("v1.4.2"));
+        assert_eq!(rollback_target(&p).map(|v| v.version.as_str()), Some("v1.4.1"));
         assert!(p.versions.iter().any(|v| v.major_from_current), "{:?}", p.versions);
         assert!(p.history.iter().all(|j| j.project == "vclubroom"));
         assert!(matches!(api.project(&suite, &token, "nope"), Err(ApiError::Problem { status: 404, .. })));
@@ -648,12 +734,16 @@ mod tests {
         let suite = FakeSuite::new();
         let api = Api::new(&fake::config().resource);
         let (token, key, key_id) = with_key(&suite, &api);
-        let prepared = api.prepare(&suite, &token, deploy("1.4.1", false), &key_id, &jti(&token)).unwrap();
+        let prepared = api.prepare(&suite, &token, deploy("v1.4.1", false), &key_id, &jti(&token)).unwrap();
         let signature = key.sign(&prepared.input);
         let job = api.act(&suite, &token, &prepared, &key_id, &signature).unwrap().expect("a job");
         assert_eq!(api.job(&suite, &token, &job).unwrap().state, "running");
-        // The same request again (a retry): the same answer, not a second job.
-        assert_eq!(api.act(&suite, &token, &prepared, &key_id, &signature).unwrap(), Some(job));
+        // The same request sent again as is: its nonce is used up (a retry needs a fresh one,
+        // see a_retry_with_the_same_key_gets_the_first_answer).
+        assert!(matches!(
+            api.act(&suite, &token, &prepared, &key_id, &signature),
+            Err(ApiError::Problem { ref code, .. }) if code == "nonce_expired"
+        ));
     }
 
     #[test]
@@ -667,19 +757,19 @@ mod tests {
         };
 
         // Signed by another key.
-        let p = api.prepare(&suite, &token, deploy("1.4.1", false), &key_id, &jti(&token)).unwrap();
+        let p = api.prepare(&suite, &token, deploy("v1.4.1", false), &key_id, &jti(&token)).unwrap();
         let stranger = crate::fake::DeviceKey::new();
         assert_eq!(code(api.act(&suite, &token, &p, &key_id, &stranger.sign(&p.input))), "bad_signature");
 
         // A signature for a different action can't be reused.
-        let p = api.prepare(&suite, &token, deploy("1.4.1", false), &key_id, &jti(&token)).unwrap();
+        let p = api.prepare(&suite, &token, deploy("v1.4.1", false), &key_id, &jti(&token)).unwrap();
         let mut other = p.clone();
         other.action =
             Action::Rollback { project: "vclubroom".into(), version: "1.4.1".into(), confirm_major: false };
         assert_eq!(code(api.act(&suite, &token, &other, &key_id, &key.sign(&p.input))), "bad_signature");
 
         // A nonce works once.
-        let p = api.prepare(&suite, &token, deploy("1.4.1", false), &key_id, &jti(&token)).unwrap();
+        let p = api.prepare(&suite, &token, deploy("v1.4.1", false), &key_id, &jti(&token)).unwrap();
         let sig = key.sign(&p.input);
         api.act(&suite, &token, &p, &key_id, &sig).unwrap();
         let mut again = p.clone();
@@ -698,15 +788,73 @@ mod tests {
             let p = api.prepare(&suite, &token, action, &key_id, &jti(&token)).unwrap();
             api.act(&suite, &token, &p, &key_id, &key.sign(&p.input))
         };
-        assert!(
-            matches!(run(deploy("2.0.0", false)), Err(ApiError::Problem { status: 409, ref code, .. }) if code == "major_confirmation_required")
+        let code = |r: Result<Option<String>, ApiError>| match r {
+            Err(ApiError::Problem { code, .. }) => code,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(code(run(deploy("v2.0.0", false))), "major_confirmation_required");
+        let job = run(deploy("v2.0.0", true)).unwrap().unwrap();
+        assert_eq!(code(run(deploy("v1.4.2", false))), "conflict", "a job is running");
+
+        // Abandon: only an admin, only a lost job.
+        assert_eq!(code(run(Action::Abandon { job: job.clone() })), "insufficient_role");
+        let rollback = |version: &str| Action::Rollback {
+            project: "vclubroom".into(),
+            version: version.into(),
+            confirm_major: false,
+        };
+        suite.finish_job(&job, "succeeded", "");
+        assert_eq!(
+            code(run(rollback("v1.4.1"))),
+            "rollback_target_changed",
+            "the live version is v2.0.0 now"
         );
-        let job = run(deploy("2.0.0", true)).unwrap().unwrap();
+        assert!(run(rollback("v1.4.2")).unwrap().is_some());
+    }
+
+    #[test]
+    fn an_admin_abandons_a_lost_job() {
+        let suite = FakeSuite::new();
+        suite.set_roles(&["admin"]);
+        let api = Api::new(&fake::config().resource);
+        let (token, key, key_id) = with_key(&suite, &api);
+        let run = |action: Action| {
+            let p = api.prepare(&suite, &token, action, &key_id, &jti(&token)).unwrap();
+            api.act(&suite, &token, &p, &key_id, &key.sign(&p.input))
+        };
         assert!(
-            matches!(run(deploy("1.4.2", false)), Err(ApiError::Problem { ref code, .. }) if code == "conflict")
+            matches!(run(Action::Abandon { job: "43".into() }), Err(ApiError::Problem { ref code, .. }) if code == "conflict"),
+            "running, not lost"
         );
-        assert_eq!(run(Action::Abandon { job: job.clone() }).unwrap(), None);
-        assert_eq!(api.job(&suite, &token, &job).unwrap().state, "abandoned");
+        suite.lose_job("43");
+        let job = api.job(&suite, &token, "43").unwrap();
+        assert!(job.can_abandon(true) && !job.can_abandon(false));
+        assert_eq!(run(Action::Abandon { job: "43".into() }).unwrap(), None);
+        assert_eq!(api.job(&suite, &token, "43").unwrap().phase(), JobPhase::Failed);
+    }
+
+    #[test]
+    fn a_retry_with_the_same_key_gets_the_first_answer() {
+        let suite = FakeSuite::new();
+        let api = Api::new(&fake::config().resource);
+        let (token, key, key_id) = with_key(&suite, &api);
+        let first = api.prepare(&suite, &token, deploy("v1.4.1", false), &key_id, &jti(&token)).unwrap();
+        let job = api.act(&suite, &token, &first, &key_id, &key.sign(&first.input)).unwrap();
+        let again = api.prepare_again(&suite, &token, &first, &key_id, &jti(&token)).unwrap();
+        assert_ne!(again.nonce, first.nonce);
+        assert_eq!(
+            api.act(&suite, &token, &again, &key_id, &key.sign(&again.input)).unwrap(),
+            job,
+            "the first answer"
+        );
+
+        // The same key for a different request is refused.
+        let mut other = api.prepare(&suite, &token, deploy("v1.4.2", false), &key_id, &jti(&token)).unwrap();
+        other.idempotency_key.clone_from(&first.idempotency_key);
+        assert!(matches!(
+            api.act(&suite, &token, &other, &key_id, &key.sign(&other.input)),
+            Err(ApiError::Problem { status: 422, ref code, .. }) if code == "idempotency_key_reused"
+        ));
     }
 
     #[test]

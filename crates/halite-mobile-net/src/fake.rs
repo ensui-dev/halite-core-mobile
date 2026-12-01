@@ -114,8 +114,8 @@ struct Cicd {
     device_keys: HashMap<String, Vec<u8>>,
     /// Unused nonces, with when they expire.
     nonces: HashMap<String, u64>,
-    /// Answers already given, by idempotency key.
-    done: HashMap<String, Response>,
+    /// Answers already given, by device key and idempotency key, with the request body.
+    done: HashMap<String, (Vec<u8>, Response)>,
     next_job: u64,
     servers: Vec<Value>,
     projects: Vec<Value>,
@@ -138,36 +138,36 @@ impl Cicd {
                 json!({"name": "ovh-1", "online": true, "agent_version": "1.1.0", "last_seen": now}),
             ],
             projects: vec![
-                json!({"name": "vclubroom", "server": "hetzner-vc", "current_version": "1.4.2",
+                json!({"name": "vclubroom", "server": "hetzner-vc", "current_version": "v1.4.2",
                        "last_deploy": {"job_id": 42, "at": now - 3600, "outcome": "succeeded"}}),
-                json!({"name": "halite-id", "server": "ovh-1", "current_version": "0.2.0",
+                json!({"name": "halite-id", "server": "ovh-1", "current_version": "v0.2.0",
                        "last_deploy": {"job_id": 41, "at": now - 86_400, "outcome": "succeeded"}}),
                 json!({"name": "halite-cicd", "server": "ovh-1", "current_version": null, "last_deploy": null}),
             ],
             jobs: vec![
-                json!({"id": 43, "project": "halite-id", "kind": "deploy", "version": "0.3.0", "state": "running",
-                       "by": "owner", "started_at": now - 20, "finished_at": null}),
-                json!({"id": 42, "project": "vclubroom", "kind": "deploy", "version": "1.4.2", "state": "succeeded",
-                       "by": "owner", "started_at": now - 3600, "finished_at": now - 3540}),
-                json!({"id": 41, "project": "halite-id", "kind": "deploy", "version": "0.2.0", "state": "succeeded",
-                       "by": "owner", "started_at": now - 86_400, "finished_at": now - 86_380}),
-                json!({"id": 40, "project": "vclubroom", "kind": "rollback", "version": "1.4.1", "state": "failed",
-                       "by": "owner", "started_at": now - 90_000, "finished_at": now - 89_990}),
+                json!({"id": 43, "project": "halite-id", "kind": "deploy", "version": "v0.3.0", "state": "running",
+                       "by": "owner", "started_at": now - 20, "finished_at": null, "message": null}),
+                json!({"id": 42, "project": "vclubroom", "kind": "deploy", "version": "v1.4.2", "state": "succeeded",
+                       "by": "owner", "started_at": now - 3600, "finished_at": now - 3540, "message": null}),
+                json!({"id": 41, "project": "halite-id", "kind": "deploy", "version": "v0.2.0", "state": "succeeded",
+                       "by": "owner", "started_at": now - 86_400, "finished_at": now - 86_380, "message": null}),
+                json!({"id": 40, "project": "vclubroom", "kind": "rollback", "version": "v1.4.1", "state": "failed",
+                       "by": "owner", "started_at": now - 90_000, "finished_at": now - 89_990, "message": "The health check failed."}),
             ],
             versions: HashMap::from([
                 (
                     "vclubroom".to_owned(),
                     vec![
-                        json!({"version": "2.0.0", "published_at": now - 600, "major_from_current": true}),
-                        json!({"version": "1.4.2", "published_at": now - 7200, "major_from_current": false}),
-                        json!({"version": "1.4.1", "published_at": now - 200_000, "major_from_current": false}),
+                        json!({"version": "v2.0.0", "published_at": null, "major_from_current": true}),
+                        json!({"version": "v1.4.2", "published_at": null, "major_from_current": false}),
+                        json!({"version": "v1.4.1", "published_at": null, "major_from_current": false}),
                     ],
                 ),
                 (
                     "halite-id".to_owned(),
                     vec![
-                        json!({"version": "0.3.0", "published_at": now - 100, "major_from_current": false}),
-                        json!({"version": "0.2.0", "published_at": now - 90_000, "major_from_current": false}),
+                        json!({"version": "v0.3.0", "published_at": null, "major_from_current": false}),
+                        json!({"version": "v0.2.0", "published_at": null, "major_from_current": false}),
                     ],
                 ),
             ]),
@@ -195,6 +195,8 @@ pub struct FakeSuite {
     now: AtomicU64,
     /// The person who signs in.
     pub login: String,
+    /// Their roles in CI/CD (in the access token).
+    roles: Mutex<Vec<String>>,
 }
 
 impl Default for FakeSuite {
@@ -228,6 +230,7 @@ impl FakeSuite {
             not_before: AtomicU64::new(0),
             now: AtomicU64::new(now),
             login: "owner".into(),
+            roles: Mutex::new(vec!["deployer".into()]),
         }
     }
 
@@ -236,6 +239,26 @@ impl FakeSuite {
     pub fn expire_access_tokens(&self) {
         self.advance(1);
         self.not_before.store(self.now(), Ordering::Relaxed);
+    }
+
+    /// Sets the person's roles in CI/CD for tokens issued from now on.
+    pub fn set_roles(&self, roles: &[&str]) {
+        *self.roles.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+            roles.iter().map(|r| (*r).to_owned()).collect();
+    }
+
+    fn roles(&self) -> Vec<String> {
+        self.roles.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+    }
+
+    /// The agent loses contact during a job: it's `lost` (unfinished; an admin may abandon it).
+    pub fn lose_job(&self, id: &str) {
+        let mut c = self.cicd.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for job in &mut c.jobs {
+            if job["id"].to_string().trim_matches('"') == id {
+                job["state"] = json!("lost");
+            }
+        }
     }
 
     /// How many device keys are registered.
@@ -302,11 +325,6 @@ impl FakeSuite {
         else {
             return api_problem(401, "device_signature_required", "Confirm on your phone.");
         };
-        // Idempotency keys count per device key (and so per person), as the CI/CD will.
-        let done_key = header("idempotency-key").map(|k| format!("{key_id} {k}"));
-        if let Some(earlier) = done_key.as_ref().and_then(|k| c.done.get(k)) {
-            return earlier.clone();
-        }
         let Some(point) = c.device_keys.get(&key_id).cloned() else {
             return api_problem(401, "unknown_device_key", "This phone's key isn't registered.");
         };
@@ -330,6 +348,23 @@ impl FakeSuite {
         {
             return api_problem(401, "bad_signature", "The confirmation didn't check out.");
         }
+        // Idempotency keys count per device key (and so per person), as in CI/CD; checked
+        // after the signature, so a retry needs a fresh nonce and signature.
+        let Some(idem) = header("idempotency-key") else {
+            return api_problem(400, "idempotency_key_required", "An idempotency key is required.");
+        };
+        let done_key = format!("{key_id} {idem}");
+        if let Some((earlier_body, earlier)) = c.done.get(&done_key) {
+            return if earlier_body.as_slice() == raw_body {
+                earlier.clone()
+            } else {
+                api_problem(
+                    422,
+                    "idempotency_key_reused",
+                    "That idempotency key was used for another request.",
+                )
+            };
+        }
         let response = match (r.method, segments.as_slice()) {
             (Method::Post, [_, project, kind @ ("deploy" | "rollback")]) => {
                 let version = body["version"].as_str().unwrap_or_default().to_owned();
@@ -342,38 +377,58 @@ impl FakeSuite {
                     Some(v) if v["major_from_current"] == true && body["confirm_major"] != true => {
                         api_problem(409, "major_confirmation_required", "Confirm the major-version change.")
                     }
-                    Some(_) if c.jobs.iter().any(|j| j["project"] == *project && j["state"] == "running") => {
+                    Some(_)
+                        if c.jobs.iter().any(|j| {
+                            j["project"] == *project
+                                && matches!(j["state"].as_str(), Some("sent" | "running" | "lost"))
+                        }) =>
+                    {
                         api_problem(409, "conflict", "A job is already running for this project.")
+                    }
+                    Some(_)
+                        if *kind == "rollback"
+                            && rollback_target(c, project).as_deref() != Some(version.as_str()) =>
+                    {
+                        let target = rollback_target(c, project).unwrap_or_else(|| "nothing".into());
+                        api_problem(
+                            409,
+                            "rollback_target_changed",
+                            &format!("A rollback now returns to {target}."),
+                        )
                     }
                     Some(_) => {
                         let id = c.next_job;
                         c.next_job += 1;
-                        c.jobs.insert(
-                            0,
-                            json!({"id": id, "project": project, "kind": kind, "version": version,
-                                   "state": "running", "by": self.login, "started_at": now, "finished_at": null}),
-                        );
+                        let job = json!({"id": id, "project": project, "kind": kind, "version": version,
+                               "state": "running", "by": self.login, "started_at": now, "finished_at": null,
+                               "message": null});
+                        c.jobs.insert(0, job.clone());
                         c.logs.insert(id.to_string(), "queued\n".into());
-                        Response::json(202, &json!({"job_id": id}))
+                        Response::json(202, &job)
                     }
                 }
             }
             (Method::Post, ["jobs", id, "abandon"]) => {
+                let admin = claims["roles"].as_array().is_some_and(|r| r.iter().any(|r| r == "admin"));
                 match c.jobs.iter_mut().find(|j| j["id"].to_string().trim_matches('"') == *id) {
-                    Some(j) if j["state"] == "running" || j["state"] == "sent" => {
-                        j["state"] = json!("abandoned");
-                        j["finished_at"] = json!(now);
-                        Response::json(200, &json!({}))
-                    }
-                    Some(_) => api_problem(409, "conflict", "That job has already ended."),
                     None => api_problem(404, "not_found", "There's no such job."),
+                    Some(_) if !admin => {
+                        api_problem(403, "insufficient_role", "Only an admin can abandon a job.")
+                    }
+                    Some(j) if j["state"] == "lost" => {
+                        j["state"] = json!("failed");
+                        j["finished_at"] = json!(now);
+                        j["message"] = json!("Abandoned.");
+                        Response::json(200, j)
+                    }
+                    Some(_) => {
+                        api_problem(409, "conflict", "Only a job whose agent lost contact can be abandoned.")
+                    }
                 }
             }
             _ => api_problem(404, "not_found", "There's nothing here."),
         };
-        if let Some(k) = done_key {
-            c.done.insert(k, response.clone());
-        }
+        c.done.insert(done_key, (raw_body.to_vec(), response.clone()));
         response
     }
 
@@ -388,6 +443,16 @@ impl FakeSuite {
             }
         }
         c.logs.entry(id.to_owned()).or_default().push_str(log);
+        // A successful deploy or rollback is now what runs.
+        if state == "succeeded"
+            && let Some(job) = c.jobs.iter().find(|j| j["id"].to_string().trim_matches('"') == id).cloned()
+        {
+            for p in &mut c.projects {
+                if p["name"] == job["project"] {
+                    p["current_version"] = job["version"].clone();
+                }
+            }
+        }
     }
 
     fn api(&self, r: &Request, path: &str) -> Response {
@@ -550,7 +615,7 @@ impl FakeSuite {
             &json!({
                 "iss": ISSUER, "sub": "user-1", "aud": resource, "client_id": self.config.client_id,
                 "exp": now + ACCESS_LIFETIME, "iat": now, "jti": random(), "scope": "openid profile",
-                "auth_time": now, "amr": ["pwd", "otp"], "roles": ["deployer"],
+                "auth_time": now, "amr": ["pwd", "otp"], "roles": self.roles(),
             }),
             "at+jwt",
         );
@@ -633,6 +698,14 @@ impl FakeSuite {
         let s = self.lock();
         s.refresh.get(refresh_token).is_some_and(|t| s.revoked.contains(&t.family))
     }
+}
+
+/// The version a rollback of `project` would go to: the one after the live one.
+fn rollback_target(c: &Cicd, project: &str) -> Option<String> {
+    let live = c.projects.iter().find(|p| p["name"] == project)?["current_version"].as_str()?.to_owned();
+    let versions = c.versions.get(project)?;
+    let at = versions.iter().position(|v| v["version"] == live.as_str())?;
+    versions.get(at + 1)?["version"].as_str().map(str::to_owned)
 }
 
 /// A problem document (RFC 9457) as the CI/CD sends it.
