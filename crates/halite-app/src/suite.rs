@@ -6,8 +6,11 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 
 use halite_app_core::unix_now;
+use halite_app_net::api::Job;
 use halite_app_net::oidc;
-use halite_app_net::{Api, ApiError, Config, Dashboard, OidcError, Provider, Session, Transport};
+use halite_app_net::{
+    Api, ApiError, Config, Dashboard, LogChunk, OidcError, ProjectDetail, Provider, Session, Transport,
+};
 use halite_app_platform::{AuthError, Platform};
 use zeroize::Zeroizing;
 
@@ -53,14 +56,43 @@ impl fmt::Display for FetchError {
     }
 }
 
-/// A dashboard read: the renewed sign-in to keep (if the token was renewed), and the
-/// dashboard or why not.
+/// What to read from Halite CI/CD.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Want {
+    /// Servers, projects and the latest jobs (the Suite page).
+    Dashboard,
+    /// A project's versions and history.
+    Project(String),
+    /// A job, and its log from byte `after` on.
+    Job {
+        /// The job.
+        id: String,
+        /// The log's bytes already shown.
+        after: u64,
+    },
+}
+
+/// What was read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum View {
+    /// The Suite page's lists.
+    Dashboard(Dashboard),
+    /// A project.
+    Project(ProjectDetail),
+    /// A job and the next piece of its log.
+    Job(Job, LogChunk),
+}
+
+/// A read: what was asked, the renewed sign-in to keep (if the token was renewed), and
+/// what came back or why not.
 #[derive(Debug)]
 pub struct Fetched {
+    /// What was asked for.
+    pub want: Want,
     /// Keep this instead of the old sign-in (Halite ID rotated the refresh token).
     pub renewed: Option<Session>,
-    /// The dashboard, or why not.
-    pub result: Result<Dashboard, FetchError>,
+    /// What was read, or why not.
+    pub result: Result<View, FetchError>,
 }
 
 /// The suite: where Halite ID and Halite CI/CD are and how to reach them.
@@ -140,11 +172,22 @@ impl Suite {
         });
     }
 
-    /// Reads the dashboard on a worker thread, renewing the access token first when it's
-    /// about to expire, and once more if Halite CI/CD refuses it. `done` gets the result.
-    pub fn dashboard(self: &Arc<Self>, session: Session, done: impl FnOnce(Fetched) + Send + 'static) {
+    /// Reads `want` on a worker thread, renewing the access token first when it's about to
+    /// expire, and once more if Halite CI/CD refuses it. `done` gets the result.
+    pub fn read(self: &Arc<Self>, session: Session, want: Want, done: impl FnOnce(Fetched) + Send + 'static) {
         let suite = self.clone();
-        std::thread::spawn(move || done(suite.fetch(session)));
+        std::thread::spawn(move || done(suite.fetch(session, want)));
+    }
+
+    fn call(&self, token: &str, want: &Want) -> Result<View, ApiError> {
+        let t = self.transport.as_ref();
+        Ok(match want {
+            Want::Dashboard => View::Dashboard(self.api.dashboard(t, token)?),
+            Want::Project(name) => View::Project(self.api.project(t, token, name)?),
+            Want::Job { id, after } => {
+                View::Job(self.api.job(t, token, id)?, self.api.log(t, token, id, *after)?)
+            }
+        })
     }
 
     fn renew(&self, session: &Session) -> Result<Session, FetchError> {
@@ -157,7 +200,7 @@ impl Suite {
         })
     }
 
-    fn fetch(&self, session: Session) -> Fetched {
+    fn fetch(&self, session: Session, want: Want) -> Fetched {
         let mut renewed = None;
         let mut current = session;
         if current.needs_refresh(unix_now()) {
@@ -166,23 +209,23 @@ impl Suite {
                     current = next.clone();
                     renewed = Some(next);
                 }
-                Err(e) => return Fetched { renewed, result: Err(e) },
+                Err(e) => return Fetched { want, renewed, result: Err(e) },
             }
         }
-        let mut result = self.api.dashboard(self.transport.as_ref(), &current.access_token);
+        let mut result = self.call(&current.access_token, &want);
         if result == Err(ApiError::Unauthorized) && renewed.is_none() {
             match self.renew(&current) {
                 Ok(next) => {
-                    result = self.api.dashboard(self.transport.as_ref(), &next.access_token);
+                    result = self.call(&next.access_token, &want);
                     renewed = Some(next);
                 }
-                Err(e) => return Fetched { renewed, result: Err(e) },
+                Err(e) => return Fetched { want, renewed, result: Err(e) },
             }
         }
         let result = result.map_err(|e| {
             if e == ApiError::Unauthorized { FetchError::SignedOut } else { FetchError::Api(e) }
         });
-        Fetched { renewed, result }
+        Fetched { want, renewed, result }
     }
 
     /// Forgets cached answers (after signing out).

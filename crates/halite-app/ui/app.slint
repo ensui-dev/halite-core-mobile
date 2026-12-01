@@ -15,6 +15,7 @@ export struct SuiteRow {
     title: string,
     detail: string,
     tone: int,
+    key: string, // what tapping opens: a project's name or a job's id ("" for none)
 }
 
 global Tokens {
@@ -139,6 +140,21 @@ component SuiteLine inherits Rectangle {
             }
         }
     }
+}
+
+// A SuiteLine that opens something: a project or a job.
+component SuiteLink inherits Rectangle {
+    in property <SuiteRow> line;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: root.line.title + ", " + root.line.detail;
+    accessible-action-default => { root.clicked(); }
+    SuiteLine {
+        accessible-role: none; // the button reads the label
+        line: root.line;
+        background: ta.pressed ? Tokens.accent-soft : Tokens.surface;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
 }
 
 component SectionTitle inherits HorizontalLayout {
@@ -273,6 +289,13 @@ export component AppWindow inherits Window {
     in property <string> suite-status; // when the dashboard was last read, or why it couldn't be
     in property <bool> suite-loaded; // a dashboard has been read since signing in
     in property <bool> suite-failed; // the last read failed (the lists are the previous ones)
+    in property <string> detail-title; // the project or job on page 10 / 11
+    in property <string> detail-info;
+    in property <[SuiteRow]> versions;
+    in property <[SuiteRow]> history;
+    in property <string> job-log;
+    in property <bool> job-done;
+    in-out property <int> job-back; // the page the job was opened from
 
     callback add-uri(string);
     callback copy(int);
@@ -298,6 +321,8 @@ export component AppWindow inherits Window {
     callback suite-cancel();
     callback suite-sign-out();
     callback open-suite();
+    callback open-project(string);
+    callback open-job(string);
     callback refresh-suite(); // a system prompt answered (the result waits in the app's mailbox)
 
     changed theme => {
@@ -523,9 +548,18 @@ export component AppWindow inherits Window {
                         SectionTitle { text: "Servers"; }
                         for row in root.servers: SuiteLine { line: row; }
                         SectionTitle { text: "Projects"; }
-                        for row in root.projects: SuiteLine { line: row; }
+                        for row in root.projects: SuiteLink {
+                            line: row;
+                            clicked => { root.open-project(row.key); }
+                        }
                         SectionTitle { text: "Latest jobs"; }
-                        for row in root.jobs: SuiteLine { line: row; }
+                        for row in root.jobs: SuiteLink {
+                            line: row;
+                            clicked => {
+                                root.job-back = 9;
+                                root.open-job(row.key);
+                            }
+                        }
                     }
                 }
             }
@@ -533,6 +567,90 @@ export component AppWindow inherits Window {
                 current: 1;
                 codes => { root.page = 0; }
                 suite => { }
+            }
+        }
+
+        // A project: its versions and latest jobs.
+        if root.page == 10: VerticalLayout {
+            TopBar {
+                title: root.detail-title;
+                TextButton {
+                    text: "Back";
+                    clicked => { root.open-suite(); }
+                }
+            }
+            Flickable {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 1px;
+                    padding-bottom: 16px;
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        Text {
+                            text: root.suite-failed ? root.suite-status : root.detail-info;
+                            color: root.suite-failed ? Tokens.bad : Tokens.muted;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
+                    }
+                    SectionTitle { text: "Versions"; }
+                    for row in root.versions: SuiteLine { line: row; }
+                    SectionTitle { text: "History"; }
+                    for row in root.history: SuiteLink {
+                        line: row;
+                        clicked => {
+                            root.job-back = 10;
+                            root.open-job(row.key);
+                        }
+                    }
+                }
+            }
+        }
+
+        // A job: its state and log, followed live until it ends.
+        if root.page == 11: VerticalLayout {
+            TopBar {
+                title: root.detail-title;
+                TextButton {
+                    text: "Back";
+                    clicked => {
+                        if root.job-back == 10 {
+                            root.page = 10;
+                        } else {
+                            root.open-suite();
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-bottom: 8px;
+                Text {
+                    text: root.suite-failed ? root.suite-status : root.detail-info;
+                    color: root.suite-failed ? Tokens.bad : Tokens.muted;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+            }
+            Flickable {
+                vertical-stretch: 1;
+                content-y: min(0px, self.height - self.content-height); // the end of the log
+                HorizontalLayout {
+                    padding: 16px;
+                    Text {
+                        text: root.job-log == "" ? "No output yet." : root.job-log;
+                        font-family: "monospace";
+                        font-size: 13px;
+                        color: Tokens.text;
+                        wrap: word-wrap;
+                        accessible-role: text;
+                        accessible-label: "Log";
+                        accessible-value: self.text;
+                    }
+                }
             }
         }
 

@@ -1,7 +1,7 @@
 //! An in-memory Halite suite, for tests and the desktop stand-in. Halite ID: discovery, keys, the
 //! sign-in page (as [`FakeSuite::authorize`], what the browser would do), the token
 //! endpoint with PKCE, rotating refresh tokens with reuse detection, and revocation. It
-//! follows the shapes agreed with halite-dev for M2 (resource indicators, ES256 access
+//! follows the shapes agreed for M2 (resource indicators, ES256 access
 //! tokens with `typ: at+jwt`, a revocation endpoint). Halite CI/CD's `/api/v1`: servers,
 //! projects and jobs, checking the Bearer token's signature, audience and expiry, with
 //! `ETag`s and problem documents.
@@ -113,6 +113,10 @@ struct Cicd {
     servers: Vec<Value>,
     projects: Vec<Value>,
     jobs: Vec<Value>,
+    /// Each project's versions, newest first.
+    versions: HashMap<String, Vec<Value>>,
+    /// Each job's log.
+    logs: HashMap<String, String>,
 }
 
 impl Cicd {
@@ -130,6 +134,8 @@ impl Cicd {
                 json!({"name": "halite-cicd", "server": "ovh-1", "current_version": null, "last_deploy": null}),
             ],
             jobs: vec![
+                json!({"id": 43, "project": "halite-id", "kind": "deploy", "version": "0.3.0", "state": "running",
+                       "by": "owner", "started_at": now - 20, "finished_at": null}),
                 json!({"id": 42, "project": "vclubroom", "kind": "deploy", "version": "1.4.2", "state": "succeeded",
                        "by": "owner", "started_at": now - 3600, "finished_at": now - 3540}),
                 json!({"id": 41, "project": "halite-id", "kind": "deploy", "version": "0.2.0", "state": "succeeded",
@@ -137,6 +143,27 @@ impl Cicd {
                 json!({"id": 40, "project": "vclubroom", "kind": "rollback", "version": "1.4.1", "state": "failed",
                        "by": "owner", "started_at": now - 90_000, "finished_at": now - 89_990}),
             ],
+            versions: HashMap::from([
+                (
+                    "vclubroom".to_owned(),
+                    vec![
+                        json!({"version": "2.0.0", "published_at": now - 600, "major_from_current": true}),
+                        json!({"version": "1.4.2", "published_at": now - 7200, "major_from_current": false}),
+                        json!({"version": "1.4.1", "published_at": now - 200_000, "major_from_current": false}),
+                    ],
+                ),
+                (
+                    "halite-id".to_owned(),
+                    vec![
+                        json!({"version": "0.3.0", "published_at": now - 100, "major_from_current": false}),
+                        json!({"version": "0.2.0", "published_at": now - 90_000, "major_from_current": false}),
+                    ],
+                ),
+            ]),
+            logs: HashMap::from([
+                ("43".to_owned(), "pulling ghcr.io/ensui-dev/halite-id:0.3.0\nstarting\n".to_owned()),
+                ("42".to_owned(), "pulling\nstarting\nhealthy\n".to_owned()),
+            ]),
         }
     }
 }
@@ -215,6 +242,19 @@ impl FakeSuite {
         }
     }
 
+    /// Ends a running job: `state` (e.g. `succeeded`), with `log` appended.
+    pub fn finish_job(&self, id: &str, state: &str, log: &str) {
+        let now = self.now();
+        let mut c = self.cicd.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for job in &mut c.jobs {
+            if job["id"].to_string().trim_matches('"') == id {
+                job["state"] = json!(state);
+                job["finished_at"] = json!(now);
+            }
+        }
+        c.logs.entry(id.to_owned()).or_default().push_str(log);
+    }
+
     fn api(&self, r: &Request, path: &str) -> Response {
         let problem = |status: u16, code: &str, detail: &str| {
             let mut response = Response::json(
@@ -243,10 +283,45 @@ impl FakeSuite {
             return problem(401, "invalid_token", "Sign in again.");
         }
         let c = self.cicd.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let body = match (r.method, path) {
-            (Method::Get, "/servers") => json!(c.servers),
-            (Method::Get, "/projects") => json!(c.projects),
-            (Method::Get, "/jobs") => json!({"items": c.jobs, "next": null}),
+        let (path, query) = path.split_once('?').unwrap_or((path, ""));
+        let job_id = |j: &Value| j["id"].to_string().trim_matches('"').to_owned();
+        let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+        let body = match (r.method, segments.as_slice()) {
+            (Method::Get, ["servers"]) => json!(c.servers),
+            (Method::Get, ["projects"]) => json!(c.projects),
+            (Method::Get, ["jobs"]) => json!({"items": c.jobs, "next": null}),
+            (Method::Get, ["projects", name]) => {
+                let name = form::parse_pairs(&format!("n={name}"))
+                    .and_then(|p| p.into_iter().next())
+                    .map(|(_, v)| v);
+                let Some(project) = c
+                    .projects
+                    .iter()
+                    .find(|p| Some(p["name"].as_str().unwrap_or_default()) == name.as_deref())
+                else {
+                    return problem(404, "not_found", "There's no such project.");
+                };
+                let name = name.unwrap_or_default();
+                let mut detail = project.clone();
+                detail["versions"] = json!(c.versions.get(&name).cloned().unwrap_or_default());
+                detail["history"] =
+                    json!(c.jobs.iter().filter(|j| j["project"] == name.as_str()).collect::<Vec<_>>());
+                detail
+            }
+            (Method::Get, ["jobs", id]) => match c.jobs.iter().find(|j| job_id(j) == *id) {
+                Some(j) => j.clone(),
+                None => return problem(404, "not_found", "There's no such job."),
+            },
+            (Method::Get, ["jobs", id, "log"]) => {
+                let Some(job) = c.jobs.iter().find(|j| job_id(j) == *id) else {
+                    return problem(404, "not_found", "There's no such job.");
+                };
+                let after: usize = query.strip_prefix("after=").and_then(|a| a.parse().ok()).unwrap_or(0);
+                let log = c.logs.get(*id).map_or("", String::as_str);
+                let text = log.get(after.min(log.len())..).unwrap_or_default();
+                let done = !matches!(job["state"].as_str(), Some("sent" | "running"));
+                json!({"offset": log.len(), "text": text, "done": done})
+            }
             _ => return problem(404, "not_found", "There's nothing here."),
         };
         let text = body.to_string();
