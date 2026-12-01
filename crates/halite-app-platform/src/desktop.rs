@@ -57,6 +57,16 @@ impl Desktop {
             .join("backups")
     }
 
+    #[allow(clippy::unused_self)] // Same shape as on Android.
+    pub fn has_camera(&self) -> bool {
+        false
+    }
+
+    #[allow(clippy::unused_self)] // Same shape as on Android.
+    pub fn scan_qr(&self, done: Done) {
+        done(Err(AuthError::Failed("there is no camera on the desktop".into())));
+    }
+
     pub fn save_document(&self, name: &str, bytes: &[u8], done: Done) {
         let dir = self.files_dir();
         let safe: String = name

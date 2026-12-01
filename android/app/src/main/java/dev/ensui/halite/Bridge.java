@@ -7,6 +7,7 @@ import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
@@ -65,6 +66,18 @@ public final class Bridge {
 
     /** Delivers a prompt's outcome to Rust: request id, status, data (or null), message. */
     private static native void nativeResult(long id, int status, byte[] data, String message);
+
+    /**
+     * Hands a camera frame's brightness plane (the first `length` bytes of `luma`) to Rust,
+     * which looks for a setup QR code. True when the scan is over (a link was found and
+     * delivered to Rust directly, or the scan was already ended): close the scanner.
+     */
+    static native boolean nativeFrame(long id, byte[] luma, int length, int width, int height, int rowStride);
+
+    /** Ends request `id` without data (ScanActivity: cancelled or failed). */
+    static void report(long id, int status, String message) {
+        nativeResult(id, status, null, message);
+    }
 
     /** Whether the device has a secure lock screen (PIN, pattern or password). */
     public static boolean deviceSecure(Activity activity) {
@@ -341,5 +354,18 @@ public final class Bridge {
                 activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
             }
         });
+    }
+
+    // ---- The QR scanner (ScanActivity); decoding happens in Rust. ----
+
+    /** Whether there's a camera to scan with. */
+    public static boolean hasCamera(Activity activity) {
+        return activity.getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY);
+    }
+
+    /** Opens the scanner for request `id`; the result reaches Rust from ScanActivity. */
+    public static void scanQr(Activity activity, long id) {
+        activity.runOnUiThread(() ->
+                activity.startActivity(new Intent(activity, ScanActivity.class).putExtra(ScanActivity.EXTRA_ID, id)));
     }
 }

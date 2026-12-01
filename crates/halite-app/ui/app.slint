@@ -162,6 +162,7 @@ export component AppWindow inherits Window {
     in-out property <bool> backup-required; // the first backup: can't be skipped
     in property <bool> backup-stale; // accounts changed since the last backup
     in property <bool> dev-tools; // debug and measurement builds only (the demo accounts)
+    in property <bool> can-scan; // the device has a camera
     in-out property <string> restore-pass;
     in-out property <string> restore-error;
     in-out property <bool> restore-file-chosen;
@@ -398,7 +399,7 @@ export component AppWindow inherits Window {
                     enabled: uri.text != "";
                     clicked => { root.add-uri(uri.text); }
                 }
-                PrimaryButton {
+                if root.can-scan: PrimaryButton {
                     text: "Scan a QR code";
                     secondary: true;
                     clicked => { root.scan(); }

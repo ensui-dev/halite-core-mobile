@@ -217,6 +217,10 @@ fn search_edit_and_the_stale_backup_banner() {
 
     // A second account: no forced backup now, but the banner says one is due.
     tap(w, "Add");
+    assert!(
+        !labels(w).iter().any(|l| l == "Scan a QR code"),
+        "no camera on the desktop stand-in, so no scan button"
+    );
     type_into(w, "Setup link", FORGE);
     tap(w, "Add account");
     assert_eq!(w.get_page(), PAGE_CODES);

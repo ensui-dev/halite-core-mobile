@@ -1755,6 +1755,7 @@ dependencies = [
  "slint",
  "slint-build",
  "tempfile",
+ "zeroize",
 ]
 
 [[package]]
@@ -1776,7 +1777,9 @@ version = "0.1.0"
 dependencies = [
  "android-activity 0.6.1",
  "arboard",
+ "halite-app-core",
  "jni 0.21.1",
+ "zeroize",
 ]
 
 [[package]]
