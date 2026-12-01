@@ -9,11 +9,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::{AuthError, Availability, Done, Error, Prompt};
 
+/// The desktop "browser": the sign-in URL in, the redirect URL out.
+pub type Browser = Box<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
+
 #[derive(Default)]
 pub struct Desktop {
     key: Mutex<Option<u64>>,
     /// Where the stand-in keeps its key between runs (development only; unprotected).
     file: Option<std::path::PathBuf>,
+    /// Answers sign-ins at once (the fake Halite ID), if set.
+    pub browser: Option<Browser>,
 }
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -39,7 +44,7 @@ impl Desktop {
     /// reopened after a restart.
     pub fn persistent(file: std::path::PathBuf) -> Self {
         let key = std::fs::read_to_string(&file).ok().and_then(|s| s.trim().parse().ok());
-        Self { key: Mutex::new(key), file: Some(file) }
+        Self { key: Mutex::new(key), file: Some(file), browser: None }
     }
 
     #[allow(clippy::unused_self)] // Same shape as on Android.
@@ -66,6 +71,16 @@ impl Desktop {
     pub fn scan_qr(&self, done: Done) {
         done(Err(AuthError::Failed("there is no camera on the desktop".into())));
     }
+
+    pub fn sign_in(&self, url: &str, done: Done) {
+        done(match &self.browser {
+            Some(browser) => browser(url).map(String::into_bytes).map_err(AuthError::Failed),
+            None => Err(AuthError::Failed("there is no browser in the desktop stand-in".into())),
+        });
+    }
+
+    #[allow(clippy::unused_self)] // Same shape as on Android; desktop sign-ins end at once.
+    pub fn cancel_sign_in(&self) {}
 
     pub fn save_document(&self, name: &str, bytes: &[u8], done: Done) {
         let dir = self.files_dir();

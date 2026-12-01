@@ -6,10 +6,12 @@
 //! (auto-lock one minute after leaving the app).
 
 pub mod session;
+pub mod suite;
 #[cfg(test)]
 mod ui_tests;
 
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -20,6 +22,7 @@ use halite_app_core::{Accounts, DataKey, unix_now};
 use halite_app_platform::Platform;
 use session::{BackupNeed, Created, Phase, Session, SessionError};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use suite::{SignInError, Suite};
 use zeroize::Zeroizing;
 
 /// Code Slint generates from `ui/app.slint` (not ours to lint).
@@ -85,14 +88,17 @@ enum Outcome {
     Decrypted(Result<Accounts, SessionError>),
     /// The scanner found a setup link (it holds the secret), or ended without one.
     Scanned(Result<Zeroizing<String>, SessionError>),
+    /// Signing in through Halite ID ended.
+    SignedIn(Result<halite_app_net::Session, SignInError>),
 }
 
-type Mailbox = Arc<Mutex<Option<Outcome>>>;
+/// Answers waiting for the event loop, oldest first (one `prompt-done` per answer).
+type Mailbox = Arc<Mutex<VecDeque<Outcome>>>;
 
 /// Puts the answer in the mailbox and wakes the event loop (`prompt-done`).
 fn deliver(mailbox: &Mailbox, weak: &slint::Weak<AppWindow>, outcome: Outcome) {
     if let Ok(mut m) = mailbox.lock() {
-        *m = Some(outcome);
+        m.push_back(outcome);
     }
     let weak = weak.clone();
     let _ = slint::invoke_from_event_loop(move || {
@@ -172,24 +178,31 @@ pub fn run() -> Result<(), slint::PlatformError> {
         "development build: the desktop has no keystore; the vault in {} is NOT protected",
         dir.display()
     );
+    // Halite ID: the in-memory stand-in (the real one doesn't issue tokens for the app yet).
+    let identity = Arc::new(halite_app_net::fake::FakeIdentity::new());
+    let browser = identity.clone();
+    let platform = Platform::desktop_persistent(dir.join("dev-keystore"))
+        .with_browser(move |url| browser.authorize(url));
     run_with(
-        Platform::desktop_persistent(dir.join("dev-keystore")),
+        platform,
         dir.join("vault"),
+        &Suite::new(identity, halite_app_net::fake::config()),
         &Rc::new(Lifecycle::default()),
     )
 }
 
 /// Builds the window and runs the event loop: the vault in `vault_dir`, prompts and the
-/// clipboard through `platform`, auto-lock from `lifecycle`.
+/// clipboard through `platform`, signing in to `suite`, auto-lock from `lifecycle`.
 ///
 /// # Errors
 /// When the platform can't create the window.
 pub fn run_with(
     platform: Platform,
     vault_dir: PathBuf,
+    suite: &Arc<Suite>,
     lifecycle: &Rc<Lifecycle>,
 ) -> Result<(), slint::PlatformError> {
-    build(platform, vault_dir, lifecycle)?.window.run()
+    build(platform, vault_dir, suite, lifecycle)?.window.run()
 }
 
 /// The window with every callback wired, and the timer that drives it.
@@ -204,6 +217,7 @@ struct App {
 fn build(
     platform: Platform,
     vault_dir: PathBuf,
+    suite: &Arc<Suite>,
     lifecycle: &Rc<Lifecycle>,
 ) -> Result<App, slint::PlatformError> {
     let platform = Arc::new(platform);
@@ -257,12 +271,16 @@ fn build(
 
     // Shows the page for the session's phase.
     let show_phase = {
-        let (weak, state, refresh) = (app.as_weak(), state.clone(), refresh.clone());
+        let (weak, state, refresh, platform) =
+            (app.as_weak(), state.clone(), refresh.clone(), platform.clone());
         Rc::new(move || {
             let Some(app) = weak.upgrade() else { return };
             let phase = state.borrow().session.phase();
             app.set_busy(false);
+            show_suite(&app, &state.borrow().session);
             if phase != Phase::Unlocked {
+                // A sign-in can't finish into a locked vault.
+                platform.cancel_sign_in();
                 // Nothing about the accounts stays on screen behind the lock.
                 state.borrow_mut().query.clear();
                 state.borrow_mut().editing = None;
@@ -316,17 +334,18 @@ fn build(
     // A prompt's answer arrives through the mailbox; this finishes the step on the loop.
     let mailbox: Mailbox = Arc::default();
     {
-        let (weak, state, show_phase, mailbox, platform, add_link) = (
+        let (weak, state, show_phase, mailbox, platform, add_link, suite) = (
             app.as_weak(),
             state.clone(),
             show_phase.clone(),
             mailbox.clone(),
             platform.clone(),
             add_link.clone(),
+            suite.clone(),
         );
         app.on_prompt_done(move || {
             let Some(app) = weak.upgrade() else { return };
-            let Some(outcome) = mailbox.lock().ok().and_then(|mut m| m.take()) else { return };
+            let Some(outcome) = mailbox.lock().ok().and_then(|mut m| m.pop_front()) else { return };
             let result = match outcome {
                 Outcome::Created(c) => c.and_then(|c| state.borrow_mut().session.finish_setup(c)),
                 Outcome::Opened(k) => k.and_then(|k| state.borrow_mut().session.finish_unlock(k)),
@@ -341,6 +360,7 @@ fn build(
                     return;
                 }
                 Outcome::Scanned(Err(e)) => return app.set_add_error(e.to_string().into()),
+                Outcome::SignedIn(r) => return signed_in(&app, r, &state, &suite),
             };
             finish(&app, result, &show_phase);
         });
@@ -637,6 +657,44 @@ fn build(
     if state.borrow().session.phase() == Phase::Locked {
         Timer::single_shot(Duration::from_millis(300), move || unlock());
     }
+    // Halite ID: sign in, cancel, sign out (Settings).
+    {
+        let (weak, state, mailbox, platform, suite) =
+            (app.as_weak(), state.clone(), mailbox.clone(), platform.clone(), suite.clone());
+        app.on_suite_sign_in(move || {
+            let Some(app) = weak.upgrade() else { return };
+            if state.borrow().session.phase() != Phase::Unlocked || app.get_suite_state() != SUITE_SIGNED_OUT
+            {
+                return;
+            }
+            app.set_suite_error(SharedString::new());
+            app.set_suite_state(SUITE_WAITING);
+            let (weak2, mailbox2) = (weak.clone(), mailbox.clone());
+            suite.sign_in(&platform, move |r| deliver(&mailbox2, &weak2, Outcome::SignedIn(r)));
+        });
+    }
+    {
+        let platform = platform.clone();
+        app.on_suite_cancel(move || platform.cancel_sign_in());
+    }
+    {
+        let (weak, state, suite) = (app.as_weak(), state.clone(), suite.clone());
+        app.on_suite_sign_out(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let session = state.borrow().session.suite().cloned();
+            match state.borrow_mut().session.set_suite(None) {
+                Ok(()) => {
+                    if let Some(session) = session {
+                        suite.sign_out(session);
+                    }
+                    app.set_suite_error(SharedString::new());
+                }
+                Err(e) => app.set_suite_error(e.to_string().into()),
+            }
+            show_suite(&app, &state.borrow().session);
+        });
+    }
+
     Ok(App { window: app, _tick: timer })
 }
 
@@ -652,6 +710,52 @@ fn finish(app: &AppWindow, result: Result<(), SessionError>, show_phase: &Rc<imp
         }
         Err(e) => app.set_status(e.to_string().into()),
     }
+}
+
+// Halite ID sign-in states (see ui/app.slint).
+const SUITE_SIGNED_OUT: i32 = 0;
+const SUITE_WAITING: i32 = 1;
+const SUITE_SIGNED_IN: i32 = 2;
+
+/// Shows whether (and as whom) the person is signed in to Halite ID, unless a sign-in is
+/// waiting for the browser.
+fn show_suite(app: &AppWindow, session: &Session) {
+    if app.get_suite_state() == SUITE_WAITING {
+        return;
+    }
+    if let Some(s) = session.suite() {
+        app.set_suite_state(SUITE_SIGNED_IN);
+        app.set_suite_name(s.name.as_str().into());
+    } else {
+        app.set_suite_state(SUITE_SIGNED_OUT);
+        app.set_suite_name(SharedString::new());
+    }
+}
+
+/// Signing in ended: keep the session (encrypted under the vault's key), or say why not.
+fn signed_in(
+    app: &AppWindow,
+    result: Result<halite_app_net::Session, SignInError>,
+    state: &Rc<RefCell<Ui>>,
+    suite: &Arc<Suite>,
+) {
+    app.set_suite_state(SUITE_SIGNED_OUT);
+    match result {
+        Ok(session) => {
+            let kept = state.borrow_mut().session.set_suite(Some(session.clone()));
+            if let Err(e) = kept {
+                // E.g. the vault locked meanwhile: don't leave a sign-in behind at Halite ID.
+                suite.sign_out(session);
+                app.set_suite_error(e.to_string().into());
+            } else {
+                app.set_suite_error(SharedString::new());
+                show_toast(app, "Signed in to Halite ID");
+            }
+        }
+        Err(SignInError::Cancelled) => {}
+        Err(e) => app.set_suite_error(e.to_string().into()),
+    }
+    show_suite(app, &state.borrow().session);
 }
 
 /// A backup file name with today's date (UTC), e.g. `halite-backup-2026-11-29.halb`.
@@ -803,7 +907,7 @@ fn android_main(app: slint::android::AndroidApp) {
         eprintln!("cannot start Slint on Android: {e}");
         return;
     }
-    if let Err(e) = run_with(platform, data.join("vault"), &lifecycle) {
+    if let Err(e) = run_with(platform, data.join("vault"), &Suite::real(), &lifecycle) {
         eprintln!("the app stopped: {e}");
     }
 }

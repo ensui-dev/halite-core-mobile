@@ -368,4 +368,38 @@ public final class Bridge {
         activity.runOnUiThread(() ->
                 activity.startActivity(new Intent(activity, ScanActivity.class).putExtra(ScanActivity.EXTRA_ID, id)));
     }
+
+    /** The request id of the sign-in waiting for the browser (0: none). */
+    private static long signInId;
+
+    /**
+     * Opens Halite ID's sign-in page in the browser. Halite ID sends the browser back to the
+     * app's App Link, which SignInActivity receives and hands to Rust under request `id`.
+     */
+    public static void signIn(Activity activity, long id, String url) {
+        synchronized (Bridge.class) { signInId = id; }
+        activity.runOnUiThread(() -> {
+            try {
+                Intent view = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                        .addCategory(Intent.CATEGORY_BROWSABLE)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                activity.startActivity(view);
+            } catch (android.content.ActivityNotFoundException e) {
+                long taken = takeSignInId();
+                if (taken != 0) report(taken, FAILED, "There's no web browser on this device to sign in with.");
+            }
+        });
+    }
+
+    /** The waiting sign-in's id, once (0 if none is waiting). */
+    static synchronized long takeSignInId() {
+        long id = signInId;
+        signInId = 0;
+        return id;
+    }
+
+    /** SignInActivity: the URL the browser came back on, for the waiting sign-in. */
+    static void signInResult(long id, String url) {
+        nativeResult(id, OK, url.getBytes(java.nio.charset.StandardCharsets.UTF_8), null);
+    }
 }

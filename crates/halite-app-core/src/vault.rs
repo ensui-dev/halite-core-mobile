@@ -204,12 +204,31 @@ pub fn deserialise(plain: &[u8]) -> Result<Accounts, VaultError> {
 /// # Errors
 /// [`VaultError::Random`] or [`VaultError::Malformed`] (an account breaks a limit).
 pub fn seal(key: &DataKey, accounts: &Accounts) -> Result<Vec<u8>, VaultError> {
+    seal_blob(key, MAGIC, &serialise(accounts)?)
+}
+
+/// Decrypts and parses a vault file's bytes.
+///
+/// # Errors
+/// [`VaultError::NotAVault`], [`VaultError::UnsupportedVersion`], [`VaultError::Damaged`]
+/// (wrong key or altered) or [`VaultError::Malformed`].
+pub fn open(key: &DataKey, file: &[u8]) -> Result<Accounts, VaultError> {
+    deserialise(&open_blob(key, MAGIC, file)?)
+}
+
+/// Encrypts other data the app keeps under the vault's key (such as the Halite ID sign-in),
+/// in the vault's file format with its own `magic`, so one kind of file can't be passed
+/// off as another.
+///
+/// # Errors
+/// [`VaultError::Random`].
+pub fn seal_blob(key: &DataKey, magic: &[u8; 4], plain: &[u8]) -> Result<Vec<u8>, VaultError> {
     let mut nonce = [0u8; NONCE_LEN];
     SystemRandom::new().fill(&mut nonce).map_err(|_| VaultError::Random)?;
     let mut header = [0u8; HEADER_LEN];
-    header[..4].copy_from_slice(MAGIC);
+    header[..4].copy_from_slice(magic);
     header[4] = VERSION;
-    let mut body = serialise(accounts)?;
+    let mut body = Zeroizing::new(plain.to_vec());
     key.aead()
         .seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(header), &mut *body)
         .map_err(|_| VaultError::Damaged)?;
@@ -220,13 +239,13 @@ pub fn seal(key: &DataKey, accounts: &Accounts) -> Result<Vec<u8>, VaultError> {
     Ok(out)
 }
 
-/// Decrypts and parses a vault file's bytes.
+/// Decrypts what [`seal_blob`] made with the same `magic`.
 ///
 /// # Errors
-/// [`VaultError::NotAVault`], [`VaultError::UnsupportedVersion`], [`VaultError::Damaged`]
-/// (wrong key or altered) or [`VaultError::Malformed`].
-pub fn open(key: &DataKey, file: &[u8]) -> Result<Accounts, VaultError> {
-    if file.len() < HEADER_LEN || &file[..4] != MAGIC {
+/// [`VaultError::NotAVault`] (another kind of file), [`VaultError::UnsupportedVersion`] or
+/// [`VaultError::Damaged`] (wrong key or altered).
+pub fn open_blob(key: &DataKey, magic: &[u8; 4], file: &[u8]) -> Result<Zeroizing<Vec<u8>>, VaultError> {
+    if file.len() < HEADER_LEN || &file[..4] != magic {
         return Err(VaultError::NotAVault);
     }
     if file[4] != VERSION {
@@ -239,11 +258,13 @@ pub fn open(key: &DataKey, file: &[u8]) -> Result<Accounts, VaultError> {
     let nonce: [u8; NONCE_LEN] =
         file[HEADER_LEN..HEADER_LEN + NONCE_LEN].try_into().map_err(|_| VaultError::Damaged)?;
     let mut body = Zeroizing::new(file[HEADER_LEN + NONCE_LEN..].to_vec());
-    let plain = key
+    let len = key
         .aead()
         .open_in_place(Nonce::assume_unique_for_key(nonce), Aad::from(header), &mut body)
-        .map_err(|_| VaultError::Damaged)?;
-    deserialise(plain)
+        .map_err(|_| VaultError::Damaged)?
+        .len();
+    body.truncate(len);
+    Ok(body)
 }
 
 /// Replaces `path` with `bytes` atomically: a temporary file in the same directory,
@@ -302,6 +323,13 @@ impl Store {
     #[must_use]
     pub fn key_path(&self) -> std::path::PathBuf {
         self.dir.join("vault.key")
+    }
+
+    /// The Halite ID sign-in (tokens), sealed under the data key (see [`seal_blob`]). Never
+    /// part of a backup: a restored vault starts signed out.
+    #[must_use]
+    pub fn signin_path(&self) -> std::path::PathBuf {
+        self.dir.join("signin.hal")
     }
 
     /// Whether a vault has been set up here (both files present).
@@ -378,9 +406,13 @@ impl Store {
     /// # Errors
     /// [`VaultError::Io`].
     pub fn delete(&self) -> Result<(), VaultError> {
-        for p in
-            [self.vault_path(), self.key_path(), self.marker(".backup-pending"), self.marker(".backup-made")]
-        {
+        for p in [
+            self.vault_path(),
+            self.key_path(),
+            self.signin_path(),
+            self.marker(".backup-pending"),
+            self.marker(".backup-made"),
+        ] {
             match fs::remove_file(&p) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -531,5 +563,18 @@ mod tests {
         );
         store.delete().unwrap();
         assert_eq!(store.load().unwrap(), None);
+    }
+
+    #[test]
+    fn blobs_open_only_with_their_key_and_kind() {
+        let key = DataKey::generate().unwrap();
+        let blob = seal_blob(&key, b"HALS", b"tokens").unwrap();
+        assert_eq!(&**open_blob(&key, b"HALS", &blob).unwrap(), b"tokens");
+        assert_eq!(open_blob(&key, MAGIC, &blob), Err(VaultError::NotAVault), "not a vault file");
+        assert!(open(&key, &blob).is_err());
+        assert_eq!(open_blob(&DataKey::generate().unwrap(), b"HALS", &blob), Err(VaultError::Damaged));
+        let mut changed = blob.clone();
+        *changed.last_mut().unwrap() ^= 1;
+        assert_eq!(open_blob(&key, b"HALS", &changed), Err(VaultError::Damaged));
     }
 }
