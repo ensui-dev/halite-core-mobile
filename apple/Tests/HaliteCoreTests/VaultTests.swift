@@ -16,7 +16,7 @@ final class VaultTests: XCTestCase {
         let store = VaultStore(dir: tempDir())
         let key = try newDataKey()
         let vault = try store.create(dataKey: key, wrappedKey: Data("wrapped by the Keychain".utf8))
-        let id = try vault.addLink(link: link)
+        let id = try vault.addLink(link: Data(link.utf8))
         XCTAssertEqual(try vault.backupNeed(), .first)
         XCTAssertEqual(try vault.accounts(query: "").first?.title, "GitHub")
         XCTAssertEqual(try vault.codes(unixTime: 59).first?.id, id)
@@ -33,10 +33,10 @@ final class VaultTests: XCTestCase {
 
     func testBackupAndRestore() throws {
         let vault = try VaultStore(dir: tempDir()).create(dataKey: try newDataKey(), wrappedKey: Data([1]))
-        _ = try vault.addLink(link: link)
-        let file = try vault.backup(passphrase: passphrase)
-        XCTAssertThrowsError(try openBackup(file: file, passphrase: "not the passphrase"))
-        let contents = try openBackup(file: file, passphrase: passphrase)
+        _ = try vault.addLink(link: Data(link.utf8))
+        let file = try vault.backup(passphrase: Data(passphrase.utf8))
+        XCTAssertThrowsError(try openBackup(file: file, passphrase: Data("not the passphrase".utf8)))
+        let contents = try openBackup(file: file, passphrase: Data(passphrase.utf8))
         XCTAssertEqual(contents.count(), 1)
         let restored = try VaultStore(dir: tempDir()).createRestored(
             dataKey: try newDataKey(), wrappedKey: Data([2]), backup: contents)

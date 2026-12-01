@@ -31,6 +31,8 @@ zeroize.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# Draws a setup QR code for the scanning test.
+qrcode.workspace = true
 
 [lints.rust]
 # UniFFI's macros generate the `extern "C"` entry points (unsafe by nature); this crate's

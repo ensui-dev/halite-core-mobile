@@ -140,7 +140,8 @@ pub enum BackupNeed {
 }
 
 /// A new random data key for a new vault (32 bytes), to wrap with the platform's key and
-/// then pass to [`VaultStore::create`]. Wipe the returned bytes once both are done.
+/// then pass to [`VaultStore::create`]. Wipe the returned bytes once both are done. (The
+/// buffer UniFFI hands over is freed without being wiped: a known, in-process limit.)
 ///
 /// # Errors
 /// The system's random source failed.
@@ -150,19 +151,11 @@ pub fn new_data_key() -> Result<Vec<u8>, CoreError> {
     Ok(key.as_bytes().to_vec())
 }
 
-/// The first `otpauth://` link in a camera frame's brightness plane (the Y of YUV), if any.
-/// It holds the secret: pass it straight to [`Vault::add_link`].
-#[uniffi::export]
-#[must_use]
-pub fn find_otpauth(luma: Vec<u8>, width: u32, height: u32, row_stride: u32) -> Option<String> {
-    let luma = Zeroizing::new(luma);
-    let frame = Frame {
-        width: width as usize,
-        height: height as usize,
-        row_stride: row_stride as usize,
-        luma: &luma,
-    };
-    qr::find_otpauth(&frame).map(|link| link.as_str().to_owned())
+fn utf8(bytes: Vec<u8>) -> Result<Zeroizing<String>, CoreError> {
+    let bytes = Zeroizing::new(bytes);
+    std::str::from_utf8(&bytes)
+        .map(|s| Zeroizing::new(s.to_owned()))
+        .map_err(|_| CoreError::InvalidLink { message: "That isn't text.".into() })
 }
 
 /// The accounts read from a backup file, waiting to become a new vault.
@@ -180,14 +173,16 @@ impl BackupContents {
     }
 }
 
-/// Reads a backup file with its passphrase (Argon2id: call it off the UI thread). Check
-/// this before making a new key, then pass it to [`VaultStore::create_restored`].
+/// Reads a backup file with its passphrase as UTF-8 bytes (so the native side can wipe its
+/// copy; Argon2id: call it off the UI thread). Check this before making a new key, then
+/// pass it to [`VaultStore::create_restored`].
 ///
 /// # Errors
 /// [`CoreError::WrongPassphrase`], or the file isn't a backup.
 #[uniffi::export]
-pub fn open_backup(file: Vec<u8>, passphrase: String) -> Result<Arc<BackupContents>, CoreError> {
-    let passphrase = Zeroizing::new(passphrase);
+pub fn open_backup(file: Vec<u8>, passphrase: Vec<u8>) -> Result<Arc<BackupContents>, CoreError> {
+    let passphrase = utf8(passphrase)
+        .map_err(|_| CoreError::WrongPassphrase { message: "That passphrase isn't text.".into() })?;
     let accounts = halite_mobile::session::read_backup(&file, &passphrase)?;
     Ok(Arc::new(BackupContents { accounts: Mutex::new(Some(accounts)) }))
 }
@@ -334,13 +329,42 @@ impl Vault {
         })
     }
 
-    /// Adds an account from an `otpauth://` link (pasted or scanned). Returns its id.
+    /// Adds an account from a pasted `otpauth://` link, as UTF-8 bytes (so the native side
+    /// can wipe its copy). Returns its id.
     ///
     /// # Errors
     /// [`CoreError::InvalidLink`], or saving failed (then nothing changed).
-    pub fn add_link(&self, link: String) -> Result<u64, CoreError> {
-        let link = Zeroizing::new(link);
+    pub fn add_link(&self, link: Vec<u8>) -> Result<u64, CoreError> {
+        let link = utf8(link)?;
         self.with(|v| v.add_uri(&link))
+    }
+
+    /// Looks for a setup QR code in a camera frame's brightness plane (the Y of YUV) and,
+    /// if there is one, adds its account. The link (it holds the secret) never leaves Rust.
+    /// Returns the new account's id, or `None` when the frame has no setup code (keep
+    /// scanning).
+    ///
+    /// # Errors
+    /// The code's link is refused ([`CoreError::InvalidLink`], e.g. already added), or
+    /// saving failed.
+    pub fn add_from_frame(
+        &self,
+        luma: Vec<u8>,
+        width: u32,
+        height: u32,
+        row_stride: u32,
+    ) -> Result<Option<u64>, CoreError> {
+        let luma = Zeroizing::new(luma);
+        let frame = Frame {
+            width: width as usize,
+            height: height as usize,
+            row_stride: row_stride as usize,
+            luma: &luma,
+        };
+        match qr::find_otpauth(&frame) {
+            Some(link) => self.with(|v| v.add_uri(&link)).map(Some),
+            None => Ok(None),
+        }
     }
 
     /// Renames an account.
@@ -373,13 +397,14 @@ impl Vault {
         })
     }
 
-    /// An encrypted backup of every account (Argon2id: call it off the UI thread). Call
-    /// [`Vault::backup_done`] once the file is safely saved.
+    /// An encrypted backup of every account, with the passphrase as UTF-8 bytes (Argon2id:
+    /// call it off the UI thread). Call [`Vault::backup_done`] once the file is safely saved.
     ///
     /// # Errors
     /// [`CoreError::Backup`] (e.g. a passphrase under 12 characters), [`CoreError::Locked`].
-    pub fn backup(&self, passphrase: String) -> Result<Vec<u8>, CoreError> {
-        let passphrase = Zeroizing::new(passphrase);
+    pub fn backup(&self, passphrase: Vec<u8>) -> Result<Vec<u8>, CoreError> {
+        let passphrase = utf8(passphrase)
+            .map_err(|_| CoreError::Backup { message: "That passphrase isn't text.".into() })?;
         // A copy of the accounts, so the slow part doesn't hold the lock.
         let accounts = self.with(|v| Ok(v.accounts().clone()))?;
         halite_mobile::backup::create(&accounts, &passphrase).map_err(|e| SessionError::Backup(e).into())
@@ -424,12 +449,12 @@ mod tests {
         let key = new_data_key().unwrap();
         assert_eq!(key.len(), 32);
         let v = s.create(key.clone(), b"wrapped by the Keystore".to_vec()).unwrap();
-        let id = v.add_link(LINK.into()).unwrap();
+        let id = v.add_link(LINK.as_bytes().to_vec()).unwrap();
         assert_eq!(v.backup_need().unwrap(), BackupNeed::First);
         let accounts = v.accounts(String::new()).unwrap();
         assert_eq!(accounts[0].title, "GitHub");
         assert_eq!(v.codes(59).unwrap()[0].id, id);
-        assert!(matches!(v.add_link("https://example.net".into()), Err(CoreError::InvalidLink { .. })));
+        assert!(matches!(v.add_link(b"https://example.net".to_vec()), Err(CoreError::InvalidLink { .. })));
 
         v.lock();
         assert!(v.is_locked());
@@ -446,17 +471,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let s = store(&dir);
         let v = s.create(new_data_key().unwrap(), b"w".to_vec()).unwrap();
-        v.add_link(LINK.into()).unwrap();
-        assert!(matches!(v.backup("short".into()), Err(CoreError::Backup { .. })));
-        let file = v.backup(PASS.into()).unwrap();
+        v.add_link(LINK.as_bytes().to_vec()).unwrap();
+        assert!(matches!(v.backup(b"short".to_vec()), Err(CoreError::Backup { .. })));
+        let file = v.backup(PASS.as_bytes().to_vec()).unwrap();
         v.backup_done().unwrap();
         assert_eq!(v.backup_need().unwrap(), BackupNeed::None);
 
         assert!(matches!(
-            open_backup(file.clone(), "not the passphrase".into()),
+            open_backup(file.clone(), b"not the passphrase".to_vec()),
             Err(CoreError::WrongPassphrase { .. })
         ));
-        let contents = open_backup(file, PASS.into()).unwrap();
+        let contents = open_backup(file, PASS.as_bytes().to_vec()).unwrap();
         assert_eq!(contents.count(), 1);
         let other = VaultStore::new(dir.path().join("new").to_string_lossy().into_owned());
         let v = other.create_restored(new_data_key().unwrap(), b"w2".to_vec(), contents.clone()).unwrap();
@@ -468,11 +493,41 @@ mod tests {
     }
 
     #[test]
+    fn a_setup_qr_code_in_a_frame_adds_the_account() {
+        // The code drawn black on white, 4 pixels per module, with a quiet zone.
+        let code = qrcode::QrCode::new(LINK.as_bytes()).unwrap();
+        let (modules, colors) = (code.width(), code.to_colors());
+        let scale = 4;
+        let size = (modules + 8) * scale;
+        let mut luma = vec![255u8; size * size];
+        for (i, c) in colors.iter().enumerate() {
+            if *c == qrcode::Color::Dark {
+                let (mx, my) = (i % modules + 4, i / modules + 4);
+                for dy in 0..scale {
+                    let row = (my * scale + dy) * size;
+                    luma[row + mx * scale..row + mx * scale + scale].fill(0);
+                }
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let v = store(&dir).create(new_data_key().unwrap(), b"w".to_vec()).unwrap();
+        let px = u32::try_from(size).unwrap();
+        let id = v.add_from_frame(luma.clone(), px, px, px).unwrap().expect("found");
+        assert_eq!(v.accounts(String::new()).unwrap()[0].id, id);
+        assert!(
+            matches!(v.add_from_frame(luma, px, px, px), Err(CoreError::InvalidLink { .. })),
+            "already added"
+        );
+    }
+
+    #[test]
     fn bad_keys_and_frames_are_refused() {
         let dir = tempfile::tempdir().unwrap();
         assert!(store(&dir).create(vec![1, 2, 3], b"w".to_vec()).is_err(), "a key must be 32 bytes");
         assert!(matches!(store(&dir).wrapped_key(), Err(CoreError::NoVault { .. })));
-        assert_eq!(find_otpauth(vec![255; 100], 10, 10, 10), None);
-        assert_eq!(find_otpauth(vec![0; 10], 100, 100, 100), None, "sizes beyond the buffer");
+        let v = store(&dir).create(new_data_key().unwrap(), b"w".to_vec()).unwrap();
+        assert_eq!(v.add_from_frame(vec![255; 100], 10, 10, 10).unwrap(), None);
+        assert_eq!(v.add_from_frame(vec![0; 10], 100, 100, 100).unwrap(), None, "sizes beyond the buffer");
+        assert!(matches!(v.add_link(vec![0xff, 0xfe]), Err(CoreError::InvalidLink { .. })), "not UTF-8");
     }
 }

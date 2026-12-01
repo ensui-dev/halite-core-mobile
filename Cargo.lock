@@ -434,6 +434,7 @@ name = "halite-mobile-ffi"
 version = "0.1.0"
 dependencies = [
  "halite-mobile",
+ "qrcode",
  "tempfile",
  "thiserror",
  "uniffi",
