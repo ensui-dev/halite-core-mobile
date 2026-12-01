@@ -19,3 +19,6 @@ __pycache__/
 /legacy/android/app/src/main/jniLibs/
 /legacy/prototypes/tauri/dist/
 /legacy/prototypes/tauri/src-tauri/gen/schemas/
+/apple/HaliteCoreFFI.xcframework/
+/apple/.build/
+/apple/Sources/HaliteCore/HaliteCore.swift

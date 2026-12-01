@@ -1,0 +1,87 @@
+name: Release the core
+
+# On a version tag (v0.2.0): the AAR to GitHub Packages (Maven), and the XCFramework, its
+# SwiftPM checksum and the Swift bindings to the GitHub release (decision D58). Apps pin
+# these by version.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  android:
+    name: AAR to GitHub Packages
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      NDK_VERSION: 30.0.16248370
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Allow fetching halite-common
+        env:
+          TOKEN: ${{ secrets.HALITE_COMMON_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            git config --global url."https://x-access-token:${TOKEN}@github.com/ensui-dev/halite-common".insteadOf "https://github.com/ensui-dev/halite-common"
+          fi
+      - name: Android SDK pieces (NDK r30, platform 36)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "platforms;android-36" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.100.1
+          targets: aarch64-linux-android,x86_64-linux-android
+      - name: Install cargo-ndk
+        run: cargo install --locked cargo-ndk --version 4.1.2
+      - name: Build, test and publish
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          scripts/build-android.sh --release test
+          cd android && ./gradlew --no-daemon -q :halite-core-android:publishReleasePublicationToGitHubPackagesRepository -PcoreVersion="${TAG#v}"
+
+  apple:
+    name: XCFramework to the release
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Allow fetching halite-common
+        env:
+          TOKEN: ${{ secrets.HALITE_COMMON_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            git config --global url."https://x-access-token:${TOKEN}@github.com/ensui-dev/halite-common".insteadOf "https://github.com/ensui-dev/halite-common"
+          fi
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.100.1
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Build and test
+        run: scripts/build-apple.sh test
+      - name: Package and attach
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd apple
+          ditto -c -k --keepParent HaliteCoreFFI.xcframework HaliteCoreFFI.xcframework.zip
+          swift package compute-checksum HaliteCoreFFI.xcframework.zip > HaliteCoreFFI.xcframework.zip.checksum
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes "Halite mobile core $TAG" 2>/dev/null || true
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            HaliteCoreFFI.xcframework.zip HaliteCoreFFI.xcframework.zip.checksum Sources/HaliteCore/HaliteCore.swift
