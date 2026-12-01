@@ -33,6 +33,9 @@ slint-build.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# Slint's headless testing backend, from the same pinned source as slint (see the
+# workspace's [patch.crates-io]); the UI tests drive screens by accessible label.
+i-slint-backend-testing = { git = "https://github.com/fidderr/slint", rev = "4cffa749dcabf2f119e3be62a9ff19f776ab5e75" }
 
 [lints.rust]
 # `deny`, not the workspace's `forbid`: Android's entry point needs #[unsafe(no_mangle)],

@@ -37,6 +37,12 @@ module_name_repetitions = "allow"
 slint = { git = "https://github.com/fidderr/slint", rev = "4cffa749dcabf2f119e3be62a9ff19f776ab5e75" }
 slint-build = { git = "https://github.com/fidderr/slint", rev = "4cffa749dcabf2f119e3be62a9ff19f776ab5e75" }
 
+# Backups' Argon2id (64 MiB, 3 passes) is slow unoptimised; the UI tests run real backups.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
 [profile.release]
 lto = true
 codegen-units = 1

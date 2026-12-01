@@ -6,6 +6,8 @@
 //! (auto-lock one minute after leaving the app).
 
 pub mod session;
+#[cfg(test)]
+mod ui_tests;
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -28,6 +30,9 @@ use ui::{AppWindow, CodeRow};
 
 /// Measurement builds (`HALITE_APP_DEMO=1` at build time) open on the 200 demo accounts.
 const START_WITH_DEMO: bool = option_env!("HALITE_APP_DEMO").is_some();
+
+/// Development tools (the demo accounts) appear in debug and measurement builds only.
+const DEV_TOOLS: bool = cfg!(debug_assertions) || START_WITH_DEMO;
 
 /// How long the app may stay in the background before it locks itself (decided for M1).
 pub const AUTO_LOCK_AFTER: Duration = Duration::from_secs(60);
@@ -176,12 +181,28 @@ pub fn run() -> Result<(), slint::PlatformError> {
 ///
 /// # Errors
 /// When the platform can't create the window.
-#[allow(clippy::too_many_lines)] // Wiring, one callback after another.
 pub fn run_with(
     platform: Platform,
     vault_dir: PathBuf,
     lifecycle: &Rc<Lifecycle>,
 ) -> Result<(), slint::PlatformError> {
+    build(platform, vault_dir, lifecycle)?.window.run()
+}
+
+/// The window with every callback wired, and the timer that drives it.
+struct App {
+    window: AppWindow,
+    /// The codes' clock and auto-lock (stops when dropped).
+    _tick: Timer,
+}
+
+/// Builds and wires the window (what [`run_with`] runs; the UI tests drive it directly).
+#[allow(clippy::too_many_lines)] // Wiring, one callback after another.
+fn build(
+    platform: Platform,
+    vault_dir: PathBuf,
+    lifecycle: &Rc<Lifecycle>,
+) -> Result<App, slint::PlatformError> {
     let platform = Arc::new(platform);
     // Codes on screen: no screenshots, no preview in the recent-apps view.
     if let Err(e) = platform.set_secure(true) {
@@ -199,6 +220,7 @@ pub fn run_with(
         restore_file: None,
     }));
     app.set_demo(START_WITH_DEMO);
+    app.set_dev_tools(DEV_TOOLS);
     let rows = Rc::new(VecModel::<CodeRow>::default());
     app.set_rows(ModelRc::from(rows.clone()));
 
@@ -213,6 +235,8 @@ pub fn run_with(
             app.set_seconds_left(i32::try_from(30 - now % 30).unwrap_or(30));
             if force || s.step != now / 30 {
                 s.step = now / 30;
+                // The banner: accounts changed since the last backup.
+                app.set_backup_stale(s.session.backup_need() == BackupNeed::Stale);
                 let fresh = s.shown().map_or_else(Vec::new, |a| rows_at(a, &s.query, now));
                 app.set_account_count(
                     s.shown().map_or(0, |a| i32::try_from(a.items().len()).unwrap_or(i32::MAX)),
@@ -402,7 +426,7 @@ pub fn run_with(
     {
         let (state, refresh) = (state.clone(), refresh.clone());
         app.on_demo_toggled(move |on| {
-            state.borrow_mut().show_demo = on;
+            state.borrow_mut().show_demo = on && DEV_TOOLS;
             refresh(true);
         });
     }
@@ -584,7 +608,7 @@ pub fn run_with(
     if state.borrow().session.phase() == Phase::Locked {
         Timer::single_shot(Duration::from_millis(300), move || unlock());
     }
-    app.run()
+    Ok(App { window: app, _tick: timer })
 }
 
 /// Ends a setup or unlock attempt: on success the phase's page, else the reason (and the
