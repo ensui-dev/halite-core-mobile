@@ -1,5 +1,5 @@
 [package]
-name = "halite-app-fuzz"
+name = "halite-mobile-fuzz"
 version = "0.0.0"
 edition = "2024"
 publish = false
@@ -10,7 +10,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4.13"
-halite-app-core = { path = "../crates/halite-app-core" }
+halite-mobile = { path = "../crates/halite-mobile" }
 
 # Kept out of the main workspace: fuzzing needs a nightly compiler.
 [workspace]

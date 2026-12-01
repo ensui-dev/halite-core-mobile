@@ -170,7 +170,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "halite-app-core"
+name = "halite-auth"
+version = "0.1.0"
+source = "git+https://github.com/ensui-dev/halite-common?rev=abd47b52fff67f2067c9628d38aaee82cdcf9f7f#abd47b52fff67f2067c9628d38aaee82cdcf9f7f"
+dependencies = [
+ "argon2",
+ "ring",
+]
+
+[[package]]
+name = "halite-mobile"
 version = "0.1.0"
 dependencies = [
  "argon2",
@@ -181,20 +190,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "halite-app-fuzz"
+name = "halite-mobile-fuzz"
 version = "0.0.0"
 dependencies = [
- "halite-app-core",
+ "halite-mobile",
  "libfuzzer-sys",
-]
-
-[[package]]
-name = "halite-auth"
-version = "0.1.0"
-source = "git+https://github.com/ensui-dev/halite-common?rev=abd47b52fff67f2067c9628d38aaee82cdcf9f7f#abd47b52fff67f2067c9628d38aaee82cdcf9f7f"
-dependencies = [
- "argon2",
- "ring",
 ]
 
 [[package]]

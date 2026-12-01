@@ -1,0 +1,282 @@
+//! An unlocked vault, without any UI or platform code: the native apps run the system
+//! prompt and the Keystore / Keychain, unwrap the vault's data key with it, and hand the
+//! key to [`OpenVault::open`]. From then on the key and the accounts live here, wiped from
+//! memory when the vault is dropped (locked).
+//!
+//! Every change is made on a copy and saved before it replaces the accounts, so a failed
+//! write changes nothing.
+
+use std::fmt;
+
+use crate::accounts::{Accounts, AddError, EditError};
+use crate::backup::{self, BackupError};
+use crate::vault::{self, DataKey, Store, VaultError};
+
+/// Why a vault operation failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionError {
+    /// Reading, writing or decrypting the vault (a wrong key is [`VaultError::Damaged`]).
+    Vault(VaultError),
+    /// The link was refused.
+    Add(AddError),
+    /// The edit was refused.
+    Edit(EditError),
+    /// The backup couldn't be made or read (a wrong passphrase is
+    /// [`BackupError::WrongPassphraseOrDamaged`]).
+    Backup(BackupError),
+    /// There's no vault here yet.
+    NoVault,
+}
+
+impl fmt::Display for SessionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Vault(e) => write!(f, "{e}"),
+            Self::Add(e) => write!(f, "{e}"),
+            Self::Edit(e) => write!(f, "{e}"),
+            Self::Backup(e) => write!(f, "{e}"),
+            Self::NoVault => f.write_str("There's no vault on this device yet."),
+        }
+    }
+}
+
+impl std::error::Error for SessionError {}
+
+/// Whether a backup is due.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackupNeed {
+    /// Every account is in a backup (or there are none).
+    None,
+    /// There has never been a backup: required now (decision D30).
+    First,
+    /// Accounts changed since the last backup.
+    Stale,
+}
+
+/// An unlocked vault.
+pub struct OpenVault {
+    store: Store,
+    key: DataKey,
+    accounts: Accounts,
+}
+
+impl fmt::Debug for OpenVault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "OpenVault({} accounts)", self.accounts.items().len())
+    }
+}
+
+impl OpenVault {
+    /// A new, empty vault in `store`, encrypted with `key`; `wrapped_key` is `key` as the
+    /// platform wrapped it (stored as is, opened again only by the platform).
+    ///
+    /// # Errors
+    /// Writing the files failed.
+    pub fn create(store: Store, key: DataKey, wrapped_key: &[u8]) -> Result<Self, SessionError> {
+        Self::create_with(store, key, wrapped_key, Accounts::default(), false)
+    }
+
+    /// A new vault holding a backup's accounts. They're all in that backup, so none is due.
+    ///
+    /// # Errors
+    /// Writing the files failed.
+    pub fn create_restored(
+        store: Store,
+        key: DataKey,
+        wrapped_key: &[u8],
+        accounts: Accounts,
+    ) -> Result<Self, SessionError> {
+        Self::create_with(store, key, wrapped_key, accounts, true)
+    }
+
+    fn create_with(
+        store: Store,
+        key: DataKey,
+        wrapped_key: &[u8],
+        accounts: Accounts,
+        restored: bool,
+    ) -> Result<Self, SessionError> {
+        let file = vault::seal(&key, &accounts).map_err(SessionError::Vault)?;
+        store.save(Some(wrapped_key), &file).map_err(SessionError::Vault)?;
+        if restored {
+            store.set_backup_pending(false).map_err(SessionError::Vault)?;
+        }
+        // Anything sealed under an older key (e.g. a sign-in) can't be opened any more.
+        let _ = std::fs::remove_file(store.signin_path());
+        Ok(Self { store, key, accounts })
+    }
+
+    /// Opens the vault in `store` with its data key (unwrapped by the platform).
+    ///
+    /// # Errors
+    /// [`SessionError::NoVault`], or [`VaultError::Damaged`] for a wrong key or an altered file.
+    pub fn open(store: Store, key: DataKey) -> Result<Self, SessionError> {
+        let stored = store.load().map_err(SessionError::Vault)?.ok_or(SessionError::NoVault)?;
+        let accounts = vault::open(&key, &stored.vault_file).map_err(SessionError::Vault)?;
+        Ok(Self { store, key, accounts })
+    }
+
+    /// The accounts.
+    #[must_use]
+    pub fn accounts(&self) -> &Accounts {
+        &self.accounts
+    }
+
+    /// The data key (to seal other data with it, see [`vault::seal_blob`]).
+    #[must_use]
+    pub fn key(&self) -> &DataKey {
+        &self.key
+    }
+
+    /// The vault's files.
+    #[must_use]
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
+
+    fn change<T>(
+        &mut self,
+        f: impl FnOnce(&mut Accounts) -> Result<T, SessionError>,
+    ) -> Result<T, SessionError> {
+        let mut next = self.accounts.clone();
+        let out = f(&mut next)?;
+        let file = vault::seal(&self.key, &next).map_err(SessionError::Vault)?;
+        self.store.save(None, &file).map_err(SessionError::Vault)?;
+        self.accounts = next;
+        self.store.set_backup_pending(true).map_err(SessionError::Vault)?;
+        Ok(out)
+    }
+
+    /// Adds an account from an `otpauth://` link. Returns its id.
+    ///
+    /// # Errors
+    /// The link is refused, or saving failed (then nothing changed).
+    pub fn add_uri(&mut self, uri: &str) -> Result<u64, SessionError> {
+        self.change(|a| a.add_uri(uri).map_err(SessionError::Add))
+    }
+
+    /// Renames an account.
+    ///
+    /// # Errors
+    /// The names are refused, or saving failed (then nothing changed).
+    pub fn edit(&mut self, id: u64, issuer: &str, account: &str) -> Result<(), SessionError> {
+        self.change(|a| a.edit(id, issuer, account).map_err(SessionError::Edit))
+    }
+
+    /// Deletes an account (after the person confirmed).
+    ///
+    /// # Errors
+    /// The account is gone, or saving failed (then nothing changed).
+    pub fn remove(&mut self, id: u64) -> Result<(), SessionError> {
+        self.change(|a| if a.remove(id) { Ok(()) } else { Err(SessionError::Edit(EditError::Gone)) })
+    }
+
+    /// Whether a backup is due.
+    #[must_use]
+    pub fn backup_need(&self) -> BackupNeed {
+        let has_accounts = !self.accounts.items().is_empty();
+        match (has_accounts && self.store.backup_pending(), self.store.backup_made()) {
+            (false, _) => BackupNeed::None,
+            (true, false) => BackupNeed::First,
+            (true, true) => BackupNeed::Stale,
+        }
+    }
+
+    /// An encrypted backup of every account (Argon2id: about a second; call it off the UI
+    /// thread). Call [`OpenVault::backup_done`] once it's safely saved.
+    ///
+    /// # Errors
+    /// A passphrase that's too short, or encryption failed.
+    pub fn backup(&self, passphrase: &str) -> Result<Vec<u8>, SessionError> {
+        backup::create(&self.accounts, passphrase).map_err(SessionError::Backup)
+    }
+
+    /// Records that a backup with every current account was saved.
+    ///
+    /// # Errors
+    /// Writing the marker failed.
+    pub fn backup_done(&self) -> Result<(), SessionError> {
+        self.store.set_backup_pending(false).map_err(SessionError::Vault)
+    }
+}
+
+/// The accounts in a backup file (Argon2id: call it off the UI thread).
+///
+/// # Errors
+/// [`BackupError::WrongPassphraseOrDamaged`], or the file isn't a backup.
+pub fn read_backup(file: &[u8], passphrase: &str) -> Result<Accounts, SessionError> {
+    backup::restore(file, passphrase).map_err(SessionError::Backup)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const URI: &str = "otpauth://totp/ACME:jane?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+    const OTHER: &str = "otpauth://totp/Forge:ops?secret=KRSXG5CTMVRXEZLU";
+    const PASS: &str = "correct horse battery staple";
+
+    fn key_copy(k: &DataKey) -> DataKey {
+        DataKey::from_bytes(k.as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn create_change_lock_and_open_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().join("vault"));
+        let key = DataKey::generate().unwrap();
+        let mut v = OpenVault::create(store.clone(), key_copy(&key), b"wrapped").unwrap();
+        assert!(store.exists());
+        assert_eq!(store.load().unwrap().unwrap().sealed_key, b"wrapped");
+        assert_eq!(v.backup_need(), BackupNeed::None, "nothing to back up yet");
+
+        let id = v.add_uri(URI).unwrap();
+        assert!(matches!(v.add_uri(URI), Err(SessionError::Add(AddError::Duplicate))));
+        assert_eq!(v.backup_need(), BackupNeed::First, "the first account: a backup is required");
+        v.edit(id, "ACME Corp", "jane").unwrap();
+        drop(v); // locked
+
+        let v = OpenVault::open(store.clone(), key_copy(&key)).unwrap();
+        assert_eq!(v.accounts().items()[0].issuer, "ACME Corp");
+        assert!(matches!(
+            OpenVault::open(store.clone(), DataKey::generate().unwrap()),
+            Err(SessionError::Vault(VaultError::Damaged))
+        ));
+        let empty = Store::new(dir.path().join("none"));
+        assert!(matches!(OpenVault::open(empty, key_copy(&key)), Err(SessionError::NoVault)));
+    }
+
+    #[test]
+    fn backups_are_tracked_and_restore_into_a_new_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().join("vault"));
+        let mut v = OpenVault::create(store.clone(), DataKey::generate().unwrap(), b"w").unwrap();
+        v.add_uri(URI).unwrap();
+        let file = v.backup(PASS).unwrap();
+        v.backup_done().unwrap();
+        assert_eq!(v.backup_need(), BackupNeed::None);
+        v.add_uri(OTHER).unwrap();
+        assert_eq!(v.backup_need(), BackupNeed::Stale);
+
+        // A new phone (or a new fingerprint): a new key, the accounts from the backup.
+        assert!(matches!(read_backup(&file, "wrong passphrase!!"), Err(SessionError::Backup(_))));
+        let restored = read_backup(&file, PASS).unwrap();
+        let other = Store::new(dir.path().join("restored"));
+        let v = OpenVault::create_restored(other, DataKey::generate().unwrap(), b"w2", restored).unwrap();
+        assert_eq!(v.accounts().items().len(), 1);
+        assert_eq!(v.backup_need(), BackupNeed::None, "it came from a backup");
+    }
+
+    #[test]
+    fn a_failed_save_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().join("vault"));
+        let mut v = OpenVault::create(store, DataKey::generate().unwrap(), b"w").unwrap();
+        v.add_uri(URI).unwrap();
+        // The vault's directory becomes a file: the next save can't write.
+        std::fs::remove_dir_all(dir.path().join("vault")).unwrap();
+        std::fs::write(dir.path().join("vault"), b"").unwrap();
+        assert!(v.add_uri(OTHER).is_err());
+        assert_eq!(v.accounts().items().len(), 1, "the failed change didn't happen");
+    }
+}

@@ -1,0 +1,45 @@
+[package]
+name = "halite-mobile-ffi"
+description = "The Halite mobile core exported to Kotlin and Swift through UniFFI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+name = "halite_mobile_ffi"
+# cdylib: Android's .so (and the host library the Kotlin tests load); staticlib: the
+# XCFramework for iOS; lib: Rust tests.
+crate-type = ["cdylib", "staticlib", "lib"]
+
+[[bin]]
+# Generates the Kotlin and Swift bindings from the built library (UniFFI's library mode).
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+halite-mobile = { path = "../halite-mobile" }
+uniffi = "0.33.0"
+thiserror = "2"
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints.rust]
+# UniFFI's macros generate the `extern "C"` entry points (unsafe by nature); this crate's
+# own code has no unsafe. `deny` instead of the workspace's `forbid` so the generated code
+# can allow it locally.
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"

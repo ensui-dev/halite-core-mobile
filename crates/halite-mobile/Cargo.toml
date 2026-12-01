@@ -1,6 +1,6 @@
 [package]
-name = "halite-app-core"
-description = "The Halite app's platform-independent core: accounts, otpauth import, codes."
+name = "halite-mobile"
+description = "The Halite mobile suite's core: the encrypted vault, accounts and codes, otpauth import, backups, QR decoding."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

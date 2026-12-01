@@ -2,7 +2,7 @@
 //! parsing, including the Argon2 cost limits, must never panic and must never accept costs
 //! beyond the limits. (It runs before any key derivation, so the fuzzer stays fast.)
 #![no_main]
-use halite_app_core::backup;
+use halite_mobile::backup;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

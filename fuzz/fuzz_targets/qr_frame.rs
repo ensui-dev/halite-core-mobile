@@ -11,6 +11,6 @@ fuzz_target!(|data: &[u8]| {
     if height == 0 {
         return;
     }
-    let frame = halite_app_core::qr::Frame { width, height, row_stride, luma };
-    let _ = halite_app_core::qr::find_otpauth(&frame);
+    let frame = halite_mobile::qr::Frame { width, height, row_stride, luma };
+    let _ = halite_mobile::qr::find_otpauth(&frame);
 });
