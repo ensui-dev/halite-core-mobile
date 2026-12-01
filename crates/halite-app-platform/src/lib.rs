@@ -180,11 +180,13 @@ impl Platform {
     }
 
     /// Opens `url` (Halite ID's sign-in page) in the browser. When Halite ID sends the
-    /// browser back to the app's redirect URI (an App Link), `done` gets that URL's bytes;
-    /// Cancelled after [`Platform::cancel_sign_in`]. One sign-in at a time: a new one ends
-    /// the previous one as cancelled.
-    pub fn sign_in(&self, url: &str, done: Done) {
-        self.inner.sign_in(url, done);
+    /// browser back to the app's redirect URI (an App Link) with this sign-in's `state`,
+    /// `done` gets that URL's bytes; a link with another state (e.g. forged by another app)
+    /// is ignored and the sign-in keeps waiting. Cancelled after
+    /// [`Platform::cancel_sign_in`]. One sign-in at a time: a new one ends the previous one
+    /// as cancelled.
+    pub fn sign_in(&self, url: &str, state: &str, done: Done) {
+        self.inner.sign_in(url, state, done);
     }
 
     /// Gives up on the sign-in waiting for the browser (its `done` gets Cancelled); a late

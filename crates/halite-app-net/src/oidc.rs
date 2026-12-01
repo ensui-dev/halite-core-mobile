@@ -171,6 +171,15 @@ pub struct Pending {
     started: u64,
 }
 
+impl Pending {
+    /// The sign-in's `state`: the platform lets through only the browser's answer that
+    /// carries it (it isn't secret; it's in the sign-in URL).
+    #[must_use]
+    pub fn state(&self) -> &str {
+        &self.state
+    }
+}
+
 impl fmt::Debug for Pending {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Pending(<redacted>)")

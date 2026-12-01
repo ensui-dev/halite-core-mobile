@@ -354,15 +354,16 @@ impl Android {
         });
     }
 
-    pub fn sign_in(&self, url: &str, done: Done) {
+    pub fn sign_in(&self, url: &str, state: &str, done: Done) {
         self.cancel_sign_in();
         let id = self.pending_call(done, |env, class, activity, id| {
             let url = env.new_string(url)?;
+            let state = env.new_string(state)?;
             env.call_static_method(
                 class,
                 "signIn",
-                "(Landroid/app/Activity;JLjava/lang/String;)V",
-                &[JValue::Object(activity), JValue::Long(id), JValue::Object(&url)],
+                "(Landroid/app/Activity;JLjava/lang/String;Ljava/lang/String;)V",
+                &[JValue::Object(activity), JValue::Long(id), JValue::Object(&url), JValue::Object(&state)],
             )?;
             Ok(())
         });

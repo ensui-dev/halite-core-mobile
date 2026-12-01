@@ -1,8 +1,10 @@
-//! An in-memory Halite ID, for tests and the desktop stand-in: discovery, keys, the
-//! sign-in page (as [`FakeIdentity::authorize`], what the browser would do), the token
+//! An in-memory Halite suite, for tests and the desktop stand-in. Halite ID: discovery, keys, the
+//! sign-in page (as [`FakeSuite::authorize`], what the browser would do), the token
 //! endpoint with PKCE, rotating refresh tokens with reuse detection, and revocation. It
 //! follows the shapes agreed with halite-dev for M2 (resource indicators, ES256 access
-//! tokens with `typ: at+jwt`, a revocation endpoint).
+//! tokens with `typ: at+jwt`, a revocation endpoint). Halite CI/CD's `/api/v1`: servers,
+//! projects and jobs, checking the Bearer token's signature, audience and expiry, with
+//! `ETag`s and problem documents.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -76,7 +78,7 @@ pub fn config() -> Config {
         issuer: ISSUER.into(),
         client_id: "halite-app".into(),
         redirect_uri: format!("{ISSUER}/app/callback"),
-        resource: "https://halite-cicd.fake".into(),
+        resource: CICD.into(),
     }
 }
 
@@ -106,17 +108,58 @@ struct State {
     deny_next: bool,
 }
 
-/// The fake Halite ID.
-pub struct FakeIdentity {
+/// The CI/CD's data.
+struct Cicd {
+    servers: Vec<Value>,
+    projects: Vec<Value>,
+    jobs: Vec<Value>,
+}
+
+impl Cicd {
+    fn sample(now: u64) -> Self {
+        Self {
+            servers: vec![
+                json!({"name": "hetzner-vc", "online": true, "agent_version": "1.1.0", "last_seen": now}),
+                json!({"name": "ovh-1", "online": true, "agent_version": "1.1.0", "last_seen": now}),
+            ],
+            projects: vec![
+                json!({"name": "vclubroom", "server": "hetzner-vc", "current_version": "1.4.2",
+                       "last_deploy": {"job_id": 42, "at": now - 3600, "outcome": "succeeded"}}),
+                json!({"name": "halite-id", "server": "ovh-1", "current_version": "0.2.0",
+                       "last_deploy": {"job_id": 41, "at": now - 86_400, "outcome": "succeeded"}}),
+                json!({"name": "halite-cicd", "server": "ovh-1", "current_version": null, "last_deploy": null}),
+            ],
+            jobs: vec![
+                json!({"id": 42, "project": "vclubroom", "kind": "deploy", "version": "1.4.2", "state": "succeeded",
+                       "by": "owner", "started_at": now - 3600, "finished_at": now - 3540}),
+                json!({"id": 41, "project": "halite-id", "kind": "deploy", "version": "0.2.0", "state": "succeeded",
+                       "by": "owner", "started_at": now - 86_400, "finished_at": now - 86_380}),
+                json!({"id": 40, "project": "vclubroom", "kind": "rollback", "version": "1.4.1", "state": "failed",
+                       "by": "owner", "started_at": now - 90_000, "finished_at": now - 89_990}),
+            ],
+        }
+    }
+}
+
+/// The CI/CD's address in the fake.
+pub const CICD: &str = "https://halite-cicd.fake";
+
+/// The fake suite.
+pub struct FakeSuite {
     config: Config,
     signer: Signer,
     state: Mutex<State>,
+    cicd: Mutex<Cicd>,
+    /// API answers sent with a body (not 304s).
+    bodies: AtomicU64,
+    /// The API refuses access tokens issued before this (unix seconds).
+    not_before: AtomicU64,
     now: AtomicU64,
     /// The person who signs in.
     pub login: String,
 }
 
-impl Default for FakeIdentity {
+impl Default for FakeSuite {
     fn default() -> Self {
         Self::new()
     }
@@ -132,19 +175,90 @@ fn oauth_error(status: u16, error: &str) -> Response {
     Response::json(status, &json!({"error": error}))
 }
 
-impl FakeIdentity {
+impl FakeSuite {
     /// A fake with a new key, its clock at the real time.
     #[must_use]
     pub fn new() -> Self {
+        let now =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         Self {
             config: config(),
             signer: Signer::new("fake-1"),
             state: Mutex::new(State::default()),
-            now: AtomicU64::new(
-                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()),
-            ),
+            cicd: Mutex::new(Cicd::sample(now)),
+            bodies: AtomicU64::new(0),
+            not_before: AtomicU64::new(0),
+            now: AtomicU64::new(now),
             login: "owner".into(),
         }
+    }
+
+    /// The API refuses every access token issued so far (as if they had expired), while
+    /// refresh tokens keep working. The clock moves one second.
+    pub fn expire_access_tokens(&self) {
+        self.advance(1);
+        self.not_before.store(self.now(), Ordering::Relaxed);
+    }
+
+    /// How many API answers carried a body (polling unchanged lists should add none).
+    pub fn api_bodies_sent(&self) -> u64 {
+        self.bodies.load(Ordering::Relaxed)
+    }
+
+    /// Marks a server's agent connected or not.
+    pub fn set_server_online(&self, name: &str, online: bool) {
+        let mut c = self.cicd.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for server in &mut c.servers {
+            if server["name"] == name {
+                server["online"] = json!(online);
+            }
+        }
+    }
+
+    fn api(&self, r: &Request, path: &str) -> Response {
+        let problem = |status: u16, code: &str, detail: &str| {
+            let mut response = Response::json(
+                status,
+                &json!({"type": "about:blank", "title": detail, "status": status, "detail": detail, "code": code}),
+            );
+            response.headers = vec![("content-type".into(), "application/problem+json".into())];
+            if code == "invalid_token" {
+                response.headers.push(("www-authenticate".into(), r#"Bearer error="invalid_token""#.into()));
+            }
+            response
+        };
+        let token = r
+            .headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+            .and_then(|(_, v)| v.strip_prefix("Bearer "));
+        let keys = crate::jose::Keys::from_jwks(&self.signer.jwks());
+        let claims = token.and_then(|t| crate::jose::verify(t, &keys).ok());
+        let valid = claims.is_some_and(|c| {
+            c["aud"] == self.config.resource
+                && c["exp"].as_u64().is_some_and(|exp| exp > self.now())
+                && c["iat"].as_u64().is_some_and(|iat| iat >= self.not_before.load(Ordering::Relaxed))
+        });
+        if !valid {
+            return problem(401, "invalid_token", "Sign in again.");
+        }
+        let c = self.cicd.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let body = match (r.method, path) {
+            (Method::Get, "/servers") => json!(c.servers),
+            (Method::Get, "/projects") => json!(c.projects),
+            (Method::Get, "/jobs") => json!({"items": c.jobs, "next": null}),
+            _ => return problem(404, "not_found", "There's nothing here."),
+        };
+        let text = body.to_string();
+        let etag = format!("\"{}\"", b64url(&digest(&SHA256, text.as_bytes()).as_ref()[..12]));
+        let unchanged = r.headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("if-none-match") && *v == etag);
+        if unchanged {
+            return Response { status: 304, headers: vec![("etag".into(), etag)], body: Vec::new() };
+        }
+        self.bodies.fetch_add(1, Ordering::Relaxed);
+        let mut response = Response::json(200, &body);
+        response.headers.push(("etag".into(), etag));
+        response
     }
 
     /// The fake's clock (unix seconds).
@@ -318,8 +432,11 @@ impl FakeIdentity {
     }
 }
 
-impl Transport for FakeIdentity {
+impl Transport for FakeSuite {
     fn send(&self, r: &Request) -> Result<Response, NetError> {
+        if let Some(path) = r.url.strip_prefix(CICD).and_then(|p| p.strip_prefix("/api/v1")) {
+            return Ok(self.api(r, path));
+        }
         let path = r.url.strip_prefix(ISSUER).ok_or_else(|| NetError::Unreachable("unknown host".into()))?;
         Ok(match (r.method, path) {
             (Method::Get, "/.well-known/openid-configuration") => Response::json(
