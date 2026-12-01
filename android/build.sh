@@ -1,8 +1,14 @@
 #!/bin/bash
 # Builds the Android app: the Rust library with cargo-ndk, then the APK with Gradle.
 #   android/build.sh [debug|release]      (default: release)
-# Release APKs are signed with the throwaway debug keystore here (testing only); the owner's
-# release key comes later. Needs ANDROID_HOME (default ~/Android/Sdk) and JAVA_HOME.
+# Release APKs are signed with the owner's release key when these are set:
+#   HALITE_RELEASE_KEYSTORE  the keystore file (keep it out of the repository)
+#   HALITE_RELEASE_KEY_ALIAS the key's alias in it
+#   HALITE_RELEASE_KS_PASS   its password, also the key's (PKCS12); read by apksigner from
+#                            the environment, never put on a command line or printed
+# Otherwise with the throwaway test keystore, when present (named halite-TEST-signed.apk:
+# not for distribution), else left unsigned. Needs ANDROID_HOME (default ~/Android/Sdk)
+# and JAVA_HOME.
 set -euo pipefail
 cd "$(dirname "$0")"
 PROFILE=${1:-release}
@@ -18,17 +24,26 @@ cargo ndk --platform 30 -t arm64-v8a -o app/src/main/jniLibs build "${CARGO_FLAG
 if [ "$PROFILE" = release ]; then
   ./gradlew --no-daemon -q assembleRelease
   BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-  UNSIGNED=app/build/outputs/apk/release/app-release-unsigned.apk
-  KS=../prototypes/debug.keystore
-  if [ -f "$KS" ]; then
-    OUT=app/build/outputs/apk/release/halite-release.apk
-    "$BT/apksigner" sign --ks "$KS" --ks-pass pass:android --out "$OUT" "$UNSIGNED"
-    rm -f "$OUT.idsig"
-    echo "$OUT"
+  DIR=app/build/outputs/apk/release
+  UNSIGNED=$DIR/app-release-unsigned.apk
+  if [ -n "${HALITE_RELEASE_KEYSTORE:-}" ]; then
+    : "${HALITE_RELEASE_KEY_ALIAS:?set the key alias}" "${HALITE_RELEASE_KS_PASS:?set the keystore password}"
+    VERSION=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+    OUT=$DIR/halite-$VERSION.apk
+    "$BT/apksigner" sign --ks "$HALITE_RELEASE_KEYSTORE" --ks-key-alias "$HALITE_RELEASE_KEY_ALIAS" \
+      --ks-pass env:HALITE_RELEASE_KS_PASS --out "$OUT" "$UNSIGNED"
+  elif [ -f ../prototypes/debug.keystore ]; then
+    OUT=$DIR/halite-TEST-signed.apk
+    "$BT/apksigner" sign --ks ../prototypes/debug.keystore --ks-pass pass:android --out "$OUT" "$UNSIGNED"
   else
-    # No test keystore here (it's git-ignored, e.g. in CI): leave the APK unsigned.
+    # No key here (e.g. in CI): leave the APK unsigned.
     echo "$UNSIGNED (unsigned)"
+    exit 0
   fi
+  rm -f "$OUT.idsig"
+  # Fails the build if the signature doesn't verify for Android 11+ (minSdk 30).
+  "$BT/apksigner" verify --min-sdk-version 30 "$OUT"
+  echo "$OUT"
 else
   ./gradlew --no-daemon -q assembleDebug
   echo app/build/outputs/apk/debug/app-debug.apk
