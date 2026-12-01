@@ -29,6 +29,9 @@ exceptions = [
     { name = "i-slint-core-macros", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
     { name = "i-slint-renderer-femtovg", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
     { name = "i-slint-renderer-skia", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
+    # Mozilla's root certificates (the trust list HTTPS checks against), a permissive
+    # licence for data. Only for this crate.
+    { name = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
 ]
 
 [bans]

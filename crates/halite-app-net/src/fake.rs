@@ -1,0 +1,339 @@
+//! An in-memory Halite ID, for tests and the desktop stand-in: discovery, keys, the
+//! sign-in page (as [`FakeIdentity::authorize`], what the browser would do), the token
+//! endpoint with PKCE, rotating refresh tokens with reuse detection, and revocation. It
+//! follows the shapes agreed with halite-dev for M2 (resource indicators, ES256 access
+//! tokens with `typ: at+jwt`, a revocation endpoint).
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use ring::digest::{SHA256, digest};
+use ring::rand::{SecureRandom, SystemRandom};
+use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _};
+use serde_json::{Value, json};
+
+use crate::form;
+use crate::http::{Method, NetError, Request, Response, Transport};
+use crate::jose::b64url;
+use crate::oidc::Config;
+
+/// Signs ES256 JWTs with a fresh P-256 key.
+pub struct Signer {
+    kid: String,
+    pair: EcdsaKeyPair,
+}
+
+impl Signer {
+    /// A signer with a new key.
+    ///
+    /// # Panics
+    /// When the system's random source fails.
+    #[must_use]
+    pub fn new(kid: &str) -> Self {
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).expect("a key");
+        let pair =
+            EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng).expect("a key");
+        Self { kid: kid.to_owned(), pair }
+    }
+
+    /// The public key as a JWKS document.
+    #[must_use]
+    pub fn jwks(&self) -> Value {
+        let point = self.pair.public_key().as_ref();
+        json!({"keys": [{
+            "kty": "EC", "crv": "P-256", "use": "sig", "alg": "ES256", "kid": self.kid,
+            "x": b64url(&point[1..33]), "y": b64url(&point[33..65]),
+        }]})
+    }
+
+    /// `claims` as a signed JWT.
+    ///
+    /// # Panics
+    /// When signing fails (it doesn't).
+    #[must_use]
+    pub fn sign(&self, claims: &Value) -> String {
+        self.sign_typed(claims, "JWT")
+    }
+
+    fn sign_typed(&self, claims: &Value, typ: &str) -> String {
+        let header = json!({"alg": "ES256", "kid": self.kid, "typ": typ});
+        let input =
+            format!("{}.{}", b64url(header.to_string().as_bytes()), b64url(claims.to_string().as_bytes()));
+        let signature = self.pair.sign(&SystemRandom::new(), input.as_bytes()).expect("signing");
+        format!("{input}.{}", b64url(signature.as_ref()))
+    }
+}
+
+/// The issuer and endpoints the fake answers on.
+pub const ISSUER: &str = "https://halite-id.fake";
+
+/// The configuration for signing in to the fake.
+#[must_use]
+pub fn config() -> Config {
+    Config {
+        issuer: ISSUER.into(),
+        client_id: "halite-app".into(),
+        redirect_uri: format!("{ISSUER}/app/callback"),
+        resource: "https://halite-cicd.fake".into(),
+    }
+}
+
+/// How long the fake's access tokens last, in seconds.
+pub const ACCESS_LIFETIME: u64 = 600;
+
+struct Code {
+    challenge: String,
+    nonce: Option<String>,
+    redirect_uri: String,
+    resource: String,
+    used: bool,
+    family: u64,
+}
+
+struct Refresh {
+    family: u64,
+    used: bool,
+}
+
+#[derive(Default)]
+struct State {
+    codes: HashMap<String, Code>,
+    refresh: HashMap<String, Refresh>,
+    revoked: Vec<u64>,
+    families: u64,
+    deny_next: bool,
+}
+
+/// The fake Halite ID.
+pub struct FakeIdentity {
+    config: Config,
+    signer: Signer,
+    state: Mutex<State>,
+    now: AtomicU64,
+    /// The person who signs in.
+    pub login: String,
+}
+
+impl Default for FakeIdentity {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn random() -> String {
+    let mut b = [0u8; 24];
+    SystemRandom::new().fill(&mut b).expect("randomness");
+    b64url(&b)
+}
+
+fn oauth_error(status: u16, error: &str) -> Response {
+    Response::json(status, &json!({"error": error}))
+}
+
+impl FakeIdentity {
+    /// A fake with a new key, its clock at the real time.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            config: config(),
+            signer: Signer::new("fake-1"),
+            state: Mutex::new(State::default()),
+            now: AtomicU64::new(
+                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()),
+            ),
+            login: "owner".into(),
+        }
+    }
+
+    /// The fake's clock (unix seconds).
+    pub fn now(&self) -> u64 {
+        self.now.load(Ordering::Relaxed)
+    }
+
+    /// Moves the fake's clock forward.
+    pub fn advance(&self, seconds: u64) {
+        self.now.fetch_add(seconds, Ordering::Relaxed);
+    }
+
+    /// The next sign-in is declined, as if the person pressed Cancel.
+    pub fn deny_next(&self) {
+        self.lock().deny_next = true;
+    }
+
+    /// Ends every sign-in, as an admin disabling the account would.
+    pub fn revoke_everything(&self) {
+        let mut s = self.lock();
+        let all: Vec<u64> = (1..=s.families).collect();
+        s.revoked.extend(all);
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// What the browser does with the sign-in URL: the person signs in, and Halite ID sends
+    /// the browser to the redirect URI. Returns that URL.
+    ///
+    /// # Errors
+    /// What Halite ID would show on its own page (no redirect): an unknown app or a
+    /// redirect URI that isn't registered.
+    pub fn authorize(&self, url: &str) -> Result<String, String> {
+        let query = url.strip_prefix(&format!("{ISSUER}/authorize?")).ok_or("not the sign-in page")?;
+        let pairs = form::parse_pairs(query).ok_or("a broken URL")?;
+        let field = |n: &str| pairs.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
+        if field("client_id").as_deref() != Some(self.config.client_id.as_str()) {
+            return Err("unknown app".into());
+        }
+        let redirect = field("redirect_uri").ok_or("no redirect")?;
+        if redirect != self.config.redirect_uri {
+            return Err("that redirect URI isn't registered".into());
+        }
+        let state = field("state").unwrap_or_default();
+        let back = |pairs: &[(&str, &str)]| {
+            let mut all = pairs.to_vec();
+            all.push(("state", &state));
+            all.push(("iss", ISSUER));
+            format!("{redirect}?{}", form::encode_pairs(&all))
+        };
+        let mut s = self.lock();
+        if std::mem::take(&mut s.deny_next) {
+            return Ok(back(&[("error", "access_denied"), ("error_description", "You declined.")]));
+        }
+        if field("response_type").as_deref() != Some("code")
+            || field("code_challenge_method").as_deref() != Some("S256")
+        {
+            return Ok(back(&[("error", "invalid_request")]));
+        }
+        let resource = field("resource").unwrap_or_default();
+        if resource != self.config.resource {
+            return Ok(back(&[("error", "invalid_target")]));
+        }
+        let code = random();
+        s.families += 1;
+        let family = s.families;
+        s.codes.insert(
+            code.clone(),
+            Code {
+                challenge: field("code_challenge").unwrap_or_default(),
+                nonce: field("nonce"),
+                redirect_uri: redirect.clone(),
+                resource,
+                used: false,
+                family,
+            },
+        );
+        Ok(back(&[("code", &code)]))
+    }
+
+    fn tokens(&self, s: &mut State, family: u64, nonce: Option<&str>, resource: &str) -> Response {
+        let now = self.now();
+        let access = self.signer.sign_typed(
+            &json!({
+                "iss": ISSUER, "sub": "user-1", "aud": resource, "client_id": self.config.client_id,
+                "exp": now + ACCESS_LIFETIME, "iat": now, "jti": random(), "scope": "openid profile",
+                "auth_time": now, "amr": ["pwd", "otp"], "roles": ["deployer"],
+            }),
+            "at+jwt",
+        );
+        let mut id = json!({
+            "iss": ISSUER, "sub": "user-1", "aud": self.config.client_id, "exp": now + ACCESS_LIFETIME,
+            "iat": now, "preferred_username": self.login,
+        });
+        if let Some(n) = nonce {
+            id["nonce"] = json!(n);
+        }
+        let refresh = format!("hrt_{}", random());
+        s.refresh.insert(refresh.clone(), Refresh { family, used: false });
+        Response::json(
+            200,
+            &json!({
+                "access_token": access, "token_type": "Bearer", "expires_in": ACCESS_LIFETIME,
+                "refresh_token": refresh, "id_token": self.signer.sign(&id), "scope": "openid profile",
+            }),
+        )
+    }
+
+    fn token_endpoint(&self, r: &Request) -> Response {
+        if r.form_field("client_id").as_deref() != Some(self.config.client_id.as_str()) {
+            return oauth_error(401, "invalid_client");
+        }
+        let mut s = self.lock();
+        match r.form_field("grant_type").as_deref() {
+            Some("authorization_code") => {
+                let code = r.form_field("code").unwrap_or_default();
+                let Some(c) = s.codes.get_mut(&code) else { return oauth_error(400, "invalid_grant") };
+                if std::mem::replace(&mut c.used, true) {
+                    let family = c.family;
+                    s.revoked.push(family);
+                    return oauth_error(400, "invalid_grant");
+                }
+                let verifier = r.form_field("code_verifier").unwrap_or_default();
+                if b64url(digest(&SHA256, verifier.as_bytes()).as_ref()) != c.challenge
+                    || r.form_field("redirect_uri").as_deref() != Some(c.redirect_uri.as_str())
+                {
+                    return oauth_error(400, "invalid_grant");
+                }
+                if r.form_field("resource").as_deref() != Some(c.resource.as_str()) {
+                    return oauth_error(400, "invalid_target");
+                }
+                let (family, nonce, resource) = (c.family, c.nonce.clone(), c.resource.clone());
+                self.tokens(&mut s, family, nonce.as_deref(), &resource)
+            }
+            Some("refresh_token") => {
+                let token = r.form_field("refresh_token").unwrap_or_default();
+                let Some(t) = s.refresh.get_mut(&token) else { return oauth_error(400, "invalid_grant") };
+                let family = t.family;
+                if std::mem::replace(&mut t.used, true) {
+                    s.revoked.push(family);
+                    return oauth_error(400, "invalid_grant");
+                }
+                if s.revoked.contains(&family) {
+                    return oauth_error(400, "invalid_grant");
+                }
+                let resource = r.form_field("resource").unwrap_or_default();
+                if resource != self.config.resource {
+                    return oauth_error(400, "invalid_target");
+                }
+                self.tokens(&mut s, family, None, &resource)
+            }
+            _ => oauth_error(400, "unsupported_grant_type"),
+        }
+    }
+
+    /// Whether the sign-in a refresh token belongs to has been revoked.
+    pub fn is_revoked(&self, refresh_token: &str) -> bool {
+        let s = self.lock();
+        s.refresh.get(refresh_token).is_some_and(|t| s.revoked.contains(&t.family))
+    }
+}
+
+impl Transport for FakeIdentity {
+    fn send(&self, r: &Request) -> Result<Response, NetError> {
+        let path = r.url.strip_prefix(ISSUER).ok_or_else(|| NetError::Unreachable("unknown host".into()))?;
+        Ok(match (r.method, path) {
+            (Method::Get, "/.well-known/openid-configuration") => Response::json(
+                200,
+                &json!({
+                    "issuer": ISSUER,
+                    "authorization_endpoint": format!("{ISSUER}/authorize"),
+                    "token_endpoint": format!("{ISSUER}/token"),
+                    "revocation_endpoint": format!("{ISSUER}/revoke"),
+                    "jwks_uri": format!("{ISSUER}/jwks"),
+                }),
+            ),
+            (Method::Get, "/jwks") => Response::json(200, &self.signer.jwks()),
+            (Method::Post, "/token") => self.token_endpoint(r),
+            (Method::Post, "/revoke") => {
+                let token = r.form_field("token").unwrap_or_default();
+                let mut s = self.lock();
+                if let Some(family) = s.refresh.get(&token).map(|t| t.family) {
+                    s.revoked.push(family);
+                }
+                Response::json(200, &json!({}))
+            }
+            _ => oauth_error(404, "not_found"),
+        })
+    }
+}
