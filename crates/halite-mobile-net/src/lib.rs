@@ -14,4 +14,4 @@ pub mod fake;
 
 pub use api::{Api, ApiError, Dashboard, LogChunk, ProjectDetail};
 pub use http::{Https, NetError, Request, Response, Transport};
-pub use oidc::{Config, OidcError, Pending, Provider, Session};
+pub use oidc::{Config, OidcError, Pending, Provider, Session, SignOutReason};

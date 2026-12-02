@@ -109,8 +109,14 @@ fn refreshing_rotates_and_reuse_signs_out() {
     assert!(!second.needs_refresh(id.now()));
 
     // The old refresh token again: someone copied it. Everything from that sign-in ends.
-    assert_eq!(refresh(&id, &provider, &config, &first, id.now()), Err(OidcError::SignedOut));
-    assert_eq!(refresh(&id, &provider, &config, &second, id.now()), Err(OidcError::SignedOut));
+    assert_eq!(
+        refresh(&id, &provider, &config, &first, id.now()),
+        Err(OidcError::SignedOut(SignOutReason::Unknown))
+    );
+    assert_eq!(
+        refresh(&id, &provider, &config, &second, id.now()),
+        Err(OidcError::SignedOut(SignOutReason::Unknown))
+    );
 }
 
 #[test]
@@ -119,11 +125,44 @@ fn revoking_signs_out() {
     let config = fake::config();
     let (provider, session) = signed_in(&id);
     revoke(&id, &provider, &config, &session).unwrap();
-    assert_eq!(refresh(&id, &provider, &config, &session, id.now()), Err(OidcError::SignedOut));
+    assert_eq!(
+        refresh(&id, &provider, &config, &session, id.now()),
+        Err(OidcError::SignedOut(SignOutReason::Unknown))
+    );
 
     let (provider, session) = signed_in(&id);
     id.revoke_everything();
-    assert_eq!(refresh(&id, &provider, &config, &session, id.now()), Err(OidcError::SignedOut));
+    assert_eq!(
+        refresh(&id, &provider, &config, &session, id.now()),
+        Err(OidcError::SignedOut(SignOutReason::Unknown))
+    );
+}
+
+#[test]
+fn a_refused_refresh_says_why() {
+    let config = fake::config();
+    for (sent, reason) in [
+        ("password_changed", SignOutReason::PasswordChanged),
+        ("authenticator_changed", SignOutReason::AuthenticatorChanged),
+        ("signed_out_elsewhere", SignOutReason::SignedOutElsewhere),
+        ("account_reset", SignOutReason::AccountReset),
+        ("account_disabled", SignOutReason::AccountDisabled),
+        ("session_expired", SignOutReason::SessionExpired),
+        ("revoked_by_app", SignOutReason::RevokedByApp),
+        ("something_new", SignOutReason::Unknown),
+    ] {
+        let id = FakeSuite::new();
+        let (provider, session) = signed_in(&id);
+        id.revoke_everything_because(sent);
+        assert_eq!(refresh(&id, &provider, &config, &session, id.now()), Err(OidcError::SignedOut(reason)));
+    }
+}
+
+#[test]
+fn reasons_parse_and_default_to_unknown() {
+    assert_eq!(SignOutReason::parse(Some("password_changed")), SignOutReason::PasswordChanged);
+    assert_eq!(SignOutReason::parse(None), SignOutReason::Unknown);
+    assert_eq!(SignOutReason::parse(Some("")), SignOutReason::Unknown);
 }
 
 #[test]

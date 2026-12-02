@@ -729,6 +729,21 @@ mod tests {
         Action::Deploy { project: "vclubroom".into(), version: version.into(), confirm_major }
     }
 
+    /// A password change signs the phone out, but its device key stays registered: after
+    /// signing in again, the stored key id signs actions with no new registration.
+    #[test]
+    fn the_device_key_outlives_a_password_change() {
+        let suite = FakeSuite::new();
+        let api = Api::new(&fake::config().resource);
+        let (_, key, key_id) = with_key(&suite, &api);
+        suite.revoke_everything_because("password_changed");
+        let token = token(&suite);
+        let prepared = api.prepare(&suite, &token, deploy("v1.4.1", false), &key_id, &jti(&token)).unwrap();
+        let signature = key.sign(&prepared.input);
+        assert!(api.act(&suite, &token, &prepared, &key_id, &signature).unwrap().is_some());
+        assert_eq!(suite.device_key_count(), 1);
+    }
+
     #[test]
     fn a_signed_deploy_starts_a_job_once() {
         let suite = FakeSuite::new();

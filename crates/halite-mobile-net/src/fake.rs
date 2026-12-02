@@ -104,6 +104,8 @@ struct State {
     codes: HashMap<String, Code>,
     refresh: HashMap<String, Refresh>,
     revoked: Vec<u64>,
+    /// Why each revoked sign-in ended, when Halite ID says (sent as `reason`).
+    reasons: HashMap<u64, &'static str>,
     families: u64,
     deny_next: bool,
 }
@@ -544,11 +546,21 @@ impl FakeSuite {
         self.lock().deny_next = true;
     }
 
-    /// Ends every sign-in, as an admin disabling the account would.
+    /// Ends every sign-in without saying why (as Halite ID did before reasons).
     pub fn revoke_everything(&self) {
         let mut s = self.lock();
         let all: Vec<u64> = (1..=s.families).collect();
         s.revoked.extend(all);
+    }
+
+    /// Ends every sign-in for `reason` (`password_changed`, `account_disabled`, …), as a
+    /// password change or an admin would. Device keys stay registered.
+    pub fn revoke_everything_because(&self, reason: &'static str) {
+        let mut s = self.lock();
+        for family in 1..=s.families {
+            s.revoked.push(family);
+            s.reasons.insert(family, reason);
+        }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -672,7 +684,13 @@ impl FakeSuite {
                     return oauth_error(400, "invalid_grant");
                 }
                 if s.revoked.contains(&family) {
-                    return oauth_error(400, "invalid_grant");
+                    return match s.reasons.get(&family) {
+                        Some(reason) => Response::json(
+                            400,
+                            &json!({"error": "invalid_grant", "error_description": "the sign-in ended", "reason": reason}),
+                        ),
+                        None => oauth_error(400, "invalid_grant"),
+                    };
                 }
                 let resource = r.form_field("resource").unwrap_or_default();
                 if resource != self.config.resource {

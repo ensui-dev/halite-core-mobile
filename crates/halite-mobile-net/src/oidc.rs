@@ -70,8 +70,49 @@ pub enum OidcError {
     Expired,
     /// The ID token doesn't check out.
     BadIdToken(String),
-    /// The sign-in is over (refresh token expired, revoked or reused): sign in again.
-    SignedOut,
+    /// The sign-in is over (refresh token expired, revoked or reused): sign in again. Device
+    /// keys stay registered, so the phone keeps its key after signing in again.
+    SignedOut(SignOutReason),
+}
+
+/// Why Halite ID ended a sign-in, from the `reason` it adds to a refused refresh. Each has
+/// its sentence in the design's security states (pattern 17); [`Self::Unknown`] (no reason,
+/// or one this version doesn't know) gets the generic one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignOutReason {
+    /// The Halite ID password changed.
+    PasswordChanged,
+    /// A new authenticator was paired.
+    AuthenticatorChanged,
+    /// The person signed out everywhere from another device.
+    SignedOutElsewhere,
+    /// An admin reset the account.
+    AccountReset,
+    /// An admin disabled the account (the account-disabled state, not a plain sign-out).
+    AccountDisabled,
+    /// The sign-in reached its time limit.
+    SessionExpired,
+    /// The sign-in was revoked for this app.
+    RevokedByApp,
+    /// No reason given, or one this version doesn't know.
+    Unknown,
+}
+
+impl SignOutReason {
+    /// Reads Halite ID's `reason` field.
+    #[must_use]
+    pub fn parse(reason: Option<&str>) -> Self {
+        match reason {
+            Some("password_changed") => Self::PasswordChanged,
+            Some("authenticator_changed") => Self::AuthenticatorChanged,
+            Some("signed_out_elsewhere") => Self::SignedOutElsewhere,
+            Some("account_reset") => Self::AccountReset,
+            Some("account_disabled") => Self::AccountDisabled,
+            Some("session_expired") => Self::SessionExpired,
+            Some("revoked_by_app") => Self::RevokedByApp,
+            _ => Self::Unknown,
+        }
+    }
 }
 
 impl fmt::Display for OidcError {
@@ -85,7 +126,7 @@ impl fmt::Display for OidcError {
             }
             Self::Expired => f.write_str("The sign-in took too long. Start again."),
             Self::BadIdToken(e) => write!(f, "Halite ID's answer doesn't check out ({e})."),
-            Self::SignedOut => f.write_str("You've been signed out. Sign in again."),
+            Self::SignedOut(_) => f.write_str("You've been signed out. Sign in again."),
         }
     }
 }
@@ -388,9 +429,12 @@ fn session_from(
     now: u64,
 ) -> Result<Session, OidcError> {
     if !response.ok() {
-        let error = json(response).ok().and_then(|v| v.get("error")?.as_str().map(str::to_owned));
-        return Err(match error.as_deref() {
-            Some("invalid_grant") if previous.is_some() => OidcError::SignedOut,
+        let body = json(response).ok();
+        let field = |k: &str| body.as_ref().and_then(|v| v.get(k)?.as_str());
+        return Err(match field("error") {
+            Some("invalid_grant") if previous.is_some() => {
+                OidcError::SignedOut(SignOutReason::parse(field("reason")))
+            }
             Some(e) => OidcError::Denied(e.to_owned()),
             None => OidcError::Server(format!("token: status {}", response.status)),
         });
