@@ -62,17 +62,46 @@ pub struct Lifecycle {
     returned: Cell<bool>,
 }
 
+/// What the clock tick should do about the app's absence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct Due {
+    /// Away long enough: lock (if unlocked).
+    lock: bool,
+    /// Back on screen: ask to unlock if locked.
+    returned: bool,
+}
+
 impl Lifecycle {
-    /// The app left the screen (paused).
+    /// The app left the screen (paused): a new absence starts. A resume reported before it
+    /// (Android reports one at launch, with no pause before it) no longer counts.
     pub fn left(&self) {
+        self.left_at_time(Instant::now());
+    }
+
+    fn left_at_time(&self, now: Instant) {
         if self.left_at.get().is_none() {
-            self.left_at.set(Some(Instant::now()));
+            self.left_at.set(Some(now));
+            self.returned.set(false);
         }
     }
 
-    /// The app is back on screen (resumed).
+    /// The app is back on screen (resumed). Counts only after a pause.
     pub fn back(&self) {
-        self.returned.set(true);
+        if self.left_at.get().is_some() {
+            self.returned.set(true);
+        }
+    }
+
+    /// At each tick: whether to lock (away at least [`AUTO_LOCK_AFTER`]) and whether the app
+    /// just came back (the absence ends).
+    fn due(&self, now: Instant) -> Due {
+        let Some(left) = self.left_at.get() else { return Due::default() };
+        let lock = now.saturating_duration_since(left) >= AUTO_LOCK_AFTER;
+        let returned = self.returned.replace(false);
+        if returned {
+            self.left_at.set(None);
+        }
+        Due { lock, returned }
     }
 }
 
@@ -435,18 +464,14 @@ fn build(
             }
             // Auto-lock: one minute after leaving the app, even while still in the
             // background, so the codes leave memory.
-            if let Some(left) = lifecycle.left_at.get() {
-                if left.elapsed() >= AUTO_LOCK_AFTER && state.borrow().session.phase() == Phase::Unlocked {
-                    state.borrow_mut().session.lock();
-                    show_phase();
-                }
-                if lifecycle.returned.replace(false) {
-                    lifecycle.left_at.set(None);
-                    // Back on a locked vault: ask right away.
-                    if weak.upgrade().is_some_and(|a| a.get_page() == PAGE_LOCKED) {
-                        unlock();
-                    }
-                }
+            let due = lifecycle.due(Instant::now());
+            if due.lock && state.borrow().session.phase() == Phase::Unlocked {
+                state.borrow_mut().session.lock();
+                show_phase();
+            }
+            // Back on a locked vault: ask right away.
+            if due.returned && weak.upgrade().is_some_and(|a| a.get_page() == PAGE_LOCKED) {
+                unlock();
             }
         }
     };
@@ -1046,5 +1071,38 @@ fn android_main(app: slint::android::AndroidApp) {
     }
     if let Err(e) = run_with(platform, data.join("vault"), &Suite::real(), &lifecycle) {
         eprintln!("the app stopped: {e}");
+    }
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+
+    #[test]
+    fn a_resume_at_launch_does_not_cancel_the_next_auto_lock() {
+        // Android reports a resume at launch, with no pause before it. It must not end the
+        // next absence early (found on the first device run: the vault never locked).
+        let l = Lifecycle::default();
+        let t0 = Instant::now();
+        l.back();
+        assert_eq!(l.due(t0), Due::default());
+
+        l.left_at_time(t0);
+        assert_eq!(l.due(t0 + Duration::from_secs(1)), Due::default(), "still away: nothing yet");
+        assert_eq!(l.due(t0 + AUTO_LOCK_AFTER), Due { lock: true, returned: false }, "a minute away: lock");
+        l.back();
+        assert_eq!(l.due(t0 + AUTO_LOCK_AFTER + Duration::from_secs(5)), Due { lock: true, returned: true });
+        assert_eq!(l.due(t0 + AUTO_LOCK_AFTER * 2), Due::default(), "the absence is over");
+    }
+
+    #[test]
+    fn a_short_absence_does_not_lock() {
+        // E.g. the unlock prompt or the file picker: a pause and a resume seconds apart.
+        let l = Lifecycle::default();
+        let t0 = Instant::now();
+        l.left_at_time(t0);
+        l.back();
+        assert_eq!(l.due(t0 + Duration::from_secs(3)), Due { lock: false, returned: true });
+        assert_eq!(l.due(t0 + AUTO_LOCK_AFTER * 3), Due::default());
     }
 }
