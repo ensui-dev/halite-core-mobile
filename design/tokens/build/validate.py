@@ -72,7 +72,7 @@ for th, app in itertools.product(themes, apps):
         except (KeyError, ValueError) as e: errors.append(f"{where} {name}: unresolved alias {e}"); continue
         if t: check_type(f"{where} {name}", t, rv)
     count = len(tokens)
-    if (th, app) == ("light", "cicd"):
+    if True:  # CSS for every combination (tokens/build/css/<theme>-<app>.css); sample-light-cicd.css kept
         css = [":root {"]
         for name, (t, v) in sorted(tokens.items()):
             rv = deref(tokens, v); var = "--halite-" + name.replace(".$root", "").replace(".", "-")
@@ -81,7 +81,10 @@ for th, app in itertools.product(themes, apps):
             elif t == "duration": css.append(f"  {var}: {rv['value']}{rv['unit']};")
             elif t == "cubicBezier": css.append(f"  {var}: cubic-bezier({', '.join(map(str, rv))});")
         css.append("}")
-        open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "sample-light-cicd.css"), "w").write("\n".join(css) + "\n")
+        d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "css"); os.makedirs(d, exist_ok=True)
+        open(os.path.join(d, f"{th}-{app}.css"), "w").write("\n".join(css) + "\n")
+        if (th, app) == ("light", "cicd"):
+            open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "sample-light-cicd.css"), "w").write("\n".join(css) + "\n")
 # every Material 3 ColorScheme slot claimed exactly once (per theme, app included)
 M3_SLOTS = ("primary onPrimary primaryContainer onPrimaryContainer inversePrimary secondary onSecondary secondaryContainer onSecondaryContainer "
             "tertiary onTertiary tertiaryContainer onTertiaryContainer background onBackground surface onSurface surfaceVariant onSurfaceVariant "
