@@ -506,6 +506,13 @@ impl FakeSuite {
             (Method::Get, ["servers"]) => json!(c.servers),
             (Method::Get, ["projects"]) => json!(c.projects),
             (Method::Get, ["jobs"]) => json!({"items": c.jobs, "next": null}),
+            (Method::Get, ["device-keys"]) => {
+                let mut keys: Vec<(&String, &FakeKey)> = c.device_keys.iter().collect();
+                keys.sort_by(|a, b| b.1.created_at.cmp(&a.1.created_at).then_with(|| b.0.cmp(a.0)));
+                json!(keys.iter().map(|(id, k)| json!({
+                    "key_id": id, "name": k.name, "created_at": k.created_at, "last_used_at": k.last_used_at,
+                })).collect::<Vec<_>>())
+            }
             // Only the key's owner may read it; the fake has one person, so any key is theirs.
             (Method::Get, ["device-keys", id]) => match c.device_keys.get(*id) {
                 Some(k) => json!({

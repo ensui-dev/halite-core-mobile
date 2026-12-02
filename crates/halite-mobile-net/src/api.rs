@@ -467,6 +467,19 @@ impl Api {
         }
     }
 
+    /// This person's registered device keys, newest first (for "Review phones that can
+    /// deploy").
+    ///
+    /// # Errors
+    /// See [`ApiError`].
+    pub fn device_keys(
+        &self,
+        transport: &dyn Transport,
+        token: &str,
+    ) -> Result<Vec<DeviceKeyInfo>, ApiError> {
+        self.get(transport, token, "/device-keys")
+    }
+
     /// Removes a device key (signing out on this phone).
     ///
     /// # Errors
@@ -790,6 +803,13 @@ mod tests {
         let prepared = api.prepare(&suite, &token, deploy("v1.4.1", false), &key_id, &jti(&token)).unwrap();
         api.act(&suite, &token, &prepared, &key_id, &key.sign(&prepared.input)).unwrap();
         assert!(api.device_key(&suite, &token, &key_id).unwrap().unwrap().last_used_at.is_some());
+
+        let second =
+            api.register_key(&suite, &token, "Tablet", &crate::fake::DeviceKey::new().spki()).unwrap();
+        let all = api.device_keys(&suite, &token).unwrap();
+        assert_eq!(all.len(), 2);
+        assert!(all.iter().any(|k| k.key_id == second) && all.iter().any(|k| k.key_id == key_id));
+        assert!(all[0].created_at >= all[1].created_at, "newest first");
 
         // Removed on the web: the phone learns it before asking for biometrics.
         suite.remove_device_key(&key_id);
