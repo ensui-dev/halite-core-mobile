@@ -427,3 +427,46 @@ fn an_expired_token_is_renewed_and_a_revoked_sign_in_signs_out() {
     assert!(labels(w).iter().any(|l| l == "Open Settings"));
     assert!(!dir.path().join("vault/signin.hal").exists());
 }
+
+#[test]
+fn a_project_and_a_running_job_open_and_the_log_follows() {
+    let dir = tempfile::tempdir().unwrap();
+    let identity = Arc::new(FakeSuite::new());
+    let app = on_suite(dir.path(), &identity);
+    let w = &app.window;
+
+    tap(w, "vclubroom, Version 1.4.2 on hetzner-vc, last deploy succeeded 1 h ago");
+    assert_eq!(w.get_page(), super::PAGE_PROJECT);
+    settle(w, |w| has_label_starting(w, "2.0.0, "));
+    let shown = labels(w);
+    for expected in
+        ["2.0.0, Published 10 min ago, a major update", "1.4.2, Published 2 h ago, running now", "History"]
+    {
+        assert!(shown.iter().any(|l| l == expected), "{expected:?} not in {shown:?}");
+    }
+    tap(w, "Back");
+    assert_eq!(w.get_page(), super::PAGE_SUITE);
+
+    // The running job: its log so far, then the rest once it ends.
+    tap(w, "halite-id: Deploy 0.3.0, Running, by owner, just now");
+    assert_eq!(w.get_page(), super::PAGE_JOB);
+    settle(w, |w| w.get_job_log().contains("starting"));
+    assert!(!w.get_job_done());
+    assert!(w.get_detail_info().starts_with("Running, started by owner"));
+    identity.finish_job("43", "succeeded", "healthy\n");
+    tap_refresh_by_reading(w);
+    settle(w, AppWindow::get_job_done);
+    assert!(w.get_job_log().ends_with("starting\nhealthy\n"), "{}", w.get_job_log());
+    assert!(w.get_detail_info().starts_with("Succeeded"), "{}", w.get_detail_info());
+
+    tap(w, "Back");
+    assert_eq!(w.get_page(), super::PAGE_SUITE);
+    tap(w, "Codes");
+    tap(w, "Lock");
+    assert_eq!(w.get_job_log(), "", "nothing from the suite behind the lock");
+}
+
+/// Without an event loop the 5-second timer doesn't fire: read now, as it would.
+fn tap_refresh_by_reading(w: &AppWindow) {
+    w.invoke_refresh_suite();
+}

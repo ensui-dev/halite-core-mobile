@@ -1,8 +1,8 @@
 //! The Suite page's lines: servers, projects and jobs from Halite CI/CD in words a person
 //! reads at a glance (and a screen reader reads out), with a tone for the dot beside them.
 
-use halite_app_net::Dashboard;
-use halite_app_net::api::{Job, Project, Server};
+use halite_app_net::api::{Job, Project, Server, Version};
+use halite_app_net::{Dashboard, ProjectDetail};
 
 /// The dot's colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +26,8 @@ pub struct Line {
     pub detail: String,
     /// The dot.
     pub tone: Tone,
+    /// What tapping opens (a project's name, a job's id), if anything.
+    pub key: String,
 }
 
 /// How long ago `then` was, from `now` (unix seconds).
@@ -57,7 +59,12 @@ fn server(s: &Server, now: u64) -> Line {
         (false, _, Some(seen)) => format!("Offline, last seen {}", ago(now, seen)),
         (false, _, None) => "Offline".into(),
     };
-    Line { title: s.name.clone(), detail, tone: if s.online { Tone::Good } else { Tone::Bad } }
+    Line {
+        title: s.name.clone(),
+        detail,
+        tone: if s.online { Tone::Good } else { Tone::Bad },
+        key: String::new(),
+    }
 }
 
 fn project(p: &Project, now: u64) -> Line {
@@ -67,7 +74,12 @@ fn project(p: &Project, now: u64) -> Line {
         Some(d) => (format!(", last deploy {} {}", d.outcome, ago(now, d.at)), tone_of(&d.outcome)),
         None => (String::new(), Tone::Neutral),
     };
-    Line { title: p.name.clone(), detail: format!("{version} on {}{last}", p.server), tone }
+    Line {
+        title: p.name.clone(),
+        detail: format!("{version} on {}{last}", p.server),
+        tone,
+        key: p.name.clone(),
+    }
 }
 
 fn job(j: &Job, now: u64) -> Line {
@@ -76,7 +88,51 @@ fn job(j: &Job, now: u64) -> Line {
         title: format!("{}: {kind} {}", j.project, j.version),
         detail: format!("{}, by {}, {}", capitalised(&j.state), j.by, ago(now, j.started_at)),
         tone: tone_of(&j.state),
+        key: j.id.clone(),
     }
+}
+
+/// A job's status line on its page.
+#[must_use]
+pub fn job_info(j: &Job, now: u64) -> String {
+    let ended = j.finished_at.map_or_else(String::new, |t| format!(", ended {}", ago(now, t)));
+    format!("{}, started by {} {}{ended}", capitalised(&j.state), j.by, ago(now, j.started_at))
+}
+
+/// A job's page title.
+#[must_use]
+pub fn job_title(j: &Job) -> String {
+    job(j, 0).title
+}
+
+fn version(v: &Version, current: Option<&str>, now: u64) -> Line {
+    let mut detail =
+        v.published_at.map_or_else(|| "Published".to_owned(), |t| format!("Published {}", ago(now, t)));
+    let running = current == Some(v.version.as_str());
+    if running {
+        detail.push_str(", running now");
+    } else if v.major_from_current {
+        detail.push_str(", a major update");
+    }
+    let tone = if running {
+        Tone::Good
+    } else if v.major_from_current {
+        Tone::Busy
+    } else {
+        Tone::Neutral
+    };
+    Line { title: v.version.clone(), detail, tone, key: String::new() }
+}
+
+/// A project's page: its status line, versions and history.
+#[must_use]
+pub fn project_lines(d: &ProjectDetail, now: u64) -> (String, Vec<Line>, Vec<Line>) {
+    let current = d.project.current_version.as_deref();
+    (
+        project(&d.project, now).detail,
+        d.versions.iter().map(|v| version(v, current, now)).collect(),
+        d.history.iter().map(|j| job(j, now)).collect(),
+    )
 }
 
 fn capitalised(s: &str) -> String {
@@ -150,13 +206,45 @@ mod tests {
         assert_eq!(servers[0].detail, "Online, agent 1.1.0");
         assert_eq!(
             servers[1],
-            Line { title: "b".into(), detail: "Offline, last seen 10 min ago".into(), tone: Tone::Bad }
+            Line {
+                title: "b".into(),
+                detail: "Offline, last seen 10 min ago".into(),
+                tone: Tone::Bad,
+                key: String::new()
+            }
         );
+        assert_eq!(projects[0].key, "vc");
+        assert_eq!(jobs[0].key, "9");
+        assert_eq!(job_info(&d.jobs[0], now), "Running, started by owner just now");
         assert_eq!(projects[0].detail, "Version 1.4.2 on a, last deploy failed 1 h ago");
         assert_eq!(projects[0].tone, Tone::Bad);
         assert_eq!(projects[1].detail, "Not deployed on b");
         assert_eq!(jobs[0].title, "vc: Rollback to 1.4.1");
         assert_eq!(jobs[0].detail, "Running, by owner, just now");
         assert_eq!(jobs[0].tone, Tone::Busy);
+    }
+
+    #[test]
+    fn versions_say_which_runs_and_which_is_major() {
+        let now = 10_000;
+        let d = ProjectDetail {
+            project: Project {
+                name: "vc".into(),
+                server: "a".into(),
+                current_version: Some("1.4.2".into()),
+                last_deploy: None,
+            },
+            versions: vec![
+                Version { version: "2.0.0".into(), published_at: Some(now - 600), major_from_current: true },
+                Version { version: "1.4.2".into(), published_at: None, major_from_current: false },
+            ],
+            history: Vec::new(),
+        };
+        let (info, versions, history) = project_lines(&d, now);
+        assert_eq!(info, "Version 1.4.2 on a");
+        assert_eq!(versions[0].detail, "Published 10 min ago, a major update");
+        assert_eq!(versions[0].tone, Tone::Busy);
+        assert_eq!(versions[1].detail, "Published, running now");
+        assert_eq!(history, Vec::new());
     }
 }

@@ -1,4 +1,4 @@
-//! Halite CI/CD's JSON API (`/api/v1`), as agreed with halite-dev for M2: servers,
+//! Halite CI/CD's JSON API (`/api/v1`), as agreed for M2 (suite decisions D39–D42): servers,
 //! projects and jobs, with a Bearer access token from Halite ID. GETs carry the last
 //! `ETag`, so polling an unchanged list costs a `304` and no body. Errors are RFC 9457
 //! problem documents with a `code` the app acts on.
@@ -85,6 +85,44 @@ pub struct JobPage {
     /// The cursor for the next page, if any.
     #[serde(default)]
     pub next: Option<String>,
+}
+
+/// A version that can be deployed.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Version {
+    /// The version.
+    pub version: String,
+    /// When it was published (unix seconds).
+    #[serde(default)]
+    pub published_at: Option<u64>,
+    /// Whether deploying it changes the major version from the one running.
+    #[serde(default)]
+    pub major_from_current: bool,
+}
+
+/// A project with its versions and recent jobs.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ProjectDetail {
+    /// The project.
+    #[serde(flatten)]
+    pub project: Project,
+    /// The versions that can be deployed, newest first.
+    #[serde(default)]
+    pub versions: Vec<Version>,
+    /// The latest jobs, newest first.
+    #[serde(default)]
+    pub history: Vec<Job>,
+}
+
+/// A piece of a job's log.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct LogChunk {
+    /// Where the next piece starts (bytes); ask with `after` set to it.
+    pub offset: u64,
+    /// The text since the offset asked for.
+    pub text: String,
+    /// The job has ended: no more text will come.
+    pub done: bool,
 }
 
 /// Ids may come as numbers or strings; the app keeps them as text.
@@ -227,6 +265,41 @@ impl Api {
         })
     }
 
+    /// A project's versions and recent jobs.
+    ///
+    /// # Errors
+    /// See [`ApiError`].
+    pub fn project(
+        &self,
+        transport: &dyn Transport,
+        token: &str,
+        name: &str,
+    ) -> Result<ProjectDetail, ApiError> {
+        self.get(transport, token, &format!("/projects/{}", crate::form::encode(name)))
+    }
+
+    /// A job.
+    ///
+    /// # Errors
+    /// See [`ApiError`].
+    pub fn job(&self, transport: &dyn Transport, token: &str, id: &str) -> Result<Job, ApiError> {
+        self.get(transport, token, &format!("/jobs/{}", crate::form::encode(id)))
+    }
+
+    /// A job's log from byte `after` on.
+    ///
+    /// # Errors
+    /// See [`ApiError`].
+    pub fn log(
+        &self,
+        transport: &dyn Transport,
+        token: &str,
+        id: &str,
+        after: u64,
+    ) -> Result<LogChunk, ApiError> {
+        self.get(transport, token, &format!("/jobs/{}/log?after={after}", crate::form::encode(id)))
+    }
+
     /// Forgets the cached answers (signing out, or another person signing in).
     pub fn clear_cache(&self) {
         if let Ok(mut c) = self.cache.lock() {
@@ -308,6 +381,28 @@ mod tests {
             }
         );
         assert_eq!(problem(401, b"", Some(r#"Bearer error="invalid_token""#)), ApiError::Unauthorized);
+    }
+
+    #[test]
+    fn reads_a_project_a_job_and_its_log_in_pieces() {
+        let suite = FakeSuite::new();
+        let api = Api::new(&fake::config().resource);
+        let token = token(&suite);
+        let p = api.project(&suite, &token, "vclubroom").unwrap();
+        assert_eq!(p.project.current_version.as_deref(), Some("1.4.2"));
+        assert!(p.versions.iter().any(|v| v.major_from_current), "{:?}", p.versions);
+        assert!(p.history.iter().all(|j| j.project == "vclubroom"));
+        assert!(matches!(api.project(&suite, &token, "nope"), Err(ApiError::Problem { status: 404, .. })));
+
+        let job = api.job(&suite, &token, "43").unwrap();
+        assert_eq!(job.state, "running");
+        let first = api.log(&suite, &token, "43", 0).unwrap();
+        assert!(!first.done && !first.text.is_empty());
+        suite.finish_job("43", "succeeded", "done\n");
+        let rest = api.log(&suite, &token, "43", first.offset).unwrap();
+        assert!(rest.done);
+        assert_eq!(rest.text, "done\n", "only what came after");
+        assert_eq!(api.job(&suite, &token, "43").unwrap().state, "succeeded");
     }
 
     #[test]

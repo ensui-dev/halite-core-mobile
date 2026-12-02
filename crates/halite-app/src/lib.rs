@@ -23,7 +23,7 @@ use halite_app_core::{Accounts, DataKey, unix_now};
 use halite_app_platform::Platform;
 use session::{BackupNeed, Created, Phase, Session, SessionError};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
-use suite::{FetchError, Fetched, SignInError, Suite};
+use suite::{FetchError, Fetched, SignInError, Suite, View, Want};
 use zeroize::Zeroizing;
 
 /// Code Slint generates from `ui/app.slint` (not ours to lint).
@@ -51,6 +51,11 @@ const PAGE_EDIT: i32 = 6;
 const PAGE_BACKUP: i32 = 7;
 const PAGE_RESTORE: i32 = 8;
 const PAGE_SUITE: i32 = 9;
+const PAGE_PROJECT: i32 = 10;
+const PAGE_JOB: i32 = 11;
+
+/// The most of a job's log kept on screen, in bytes (the end of it).
+const MAX_LOG: usize = 64 * 1024;
 
 /// How often the Suite page reads the dashboard while it's on screen (decided for M2).
 pub const SUITE_POLL: Duration = Duration::from_secs(5);
@@ -124,9 +129,12 @@ enum Outcome {
     Scanned(Result<Zeroizing<String>, SessionError>),
     /// Signing in through Halite ID ended.
     SignedIn(Result<halite_app_net::Session, SignInError>),
-    /// A dashboard read ended.
-    Fetched(Fetched),
+    /// A read for the Suite pages ended.
+    Fetched(Box<Fetched>),
 }
+
+/// Reads for the Suite pages (see `read_suite` in [`build`]).
+type ReadSuite = dyn Fn();
 
 /// Answers waiting for the event loop, oldest first (one `prompt-done` per answer).
 type Mailbox = Arc<Mutex<VecDeque<Outcome>>>;
@@ -159,6 +167,13 @@ struct Ui {
     suite_fetching: bool,
     /// When the last dashboard read ended.
     suite_read_at: Option<Instant>,
+    /// What the Suite pages show (the dashboard, a project or a job).
+    want: Want,
+    /// The job page's log so far, how many bytes of it the server has sent, and whether
+    /// the job has ended (no more to read).
+    job_log: String,
+    job_offset: u64,
+    job_done: bool,
 }
 
 impl Ui {
@@ -191,7 +206,7 @@ fn show_toast(app: &AppWindow, text: &str) {
 }
 
 /// The desktop's data directory (development): `$HALITE_APP_DATA`, else
-/// `$XDG_DATA_HOME/halite-app-dev`, else `~/.local/share/halite-app-dev`.
+/// `$XDG_DATA_HOME/halite-app-desktop`, else `~/.local/share/halite-app-desktop`.
 #[cfg(not(target_os = "android"))]
 #[must_use]
 pub fn desktop_data_dir() -> PathBuf {
@@ -202,7 +217,7 @@ pub fn desktop_data_dir() -> PathBuf {
         || PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share"),
         PathBuf::from,
     );
-    base.join("halite-app-dev")
+    base.join("halite-app-desktop")
 }
 
 /// Runs the app on the desktop with the development stand-in platform (it protects
@@ -277,6 +292,10 @@ fn build(
         restore_file: None,
         suite_fetching: false,
         suite_read_at: None,
+        want: Want::Dashboard,
+        job_log: String::new(),
+        job_offset: 0,
+        job_done: false,
     }));
     app.set_demo(START_WITH_DEMO);
     app.set_dev_tools(DEV_TOOLS);
@@ -377,6 +396,8 @@ fn build(
 
     // A prompt's answer arrives through the mailbox; this finishes the step on the loop.
     let mailbox: Mailbox = Arc::default();
+    // Reads for the Suite pages again (set once `read_suite` exists, below).
+    let read_again: Rc<RefCell<Option<Rc<ReadSuite>>>> = Rc::default();
     {
         let (weak, state, show_phase, mailbox, platform, add_link, suite, board) = (
             app.as_weak(),
@@ -388,6 +409,7 @@ fn build(
             suite.clone(),
             board.clone(),
         );
+        let read_again = read_again.clone();
         app.on_prompt_done(move || {
             let Some(app) = weak.upgrade() else { return };
             let Some(outcome) = mailbox.lock().ok().and_then(|mut m| m.pop_front()) else { return };
@@ -406,24 +428,42 @@ fn build(
                 }
                 Outcome::Scanned(Err(e)) => return app.set_add_error(e.to_string().into()),
                 Outcome::SignedIn(r) => return signed_in(&app, r, &state, &suite),
-                Outcome::Fetched(f) => return fetched(&app, f, &state, &suite, &board),
+                Outcome::Fetched(f) => {
+                    if fetched(&app, *f, &state, &suite, &board)
+                        && let Some(read) = read_again.borrow().clone()
+                    {
+                        read();
+                    }
+                    return;
+                }
             };
             finish(&app, result, &show_phase);
         });
     }
 
-    // Reads the dashboard (Suite page), unless a read is under way or nobody is signed in.
+    // Reads what the Suite pages show, unless a read is under way, nobody is signed in, or
+    // the job shown has ended.
     let read_suite = {
         let (weak, state, mailbox, suite) = (app.as_weak(), state.clone(), mailbox.clone(), suite.clone());
         Rc::new(move || {
             let Some(session) = state.borrow().session.suite().cloned() else { return };
+            let want = {
+                let s = state.borrow();
+                match &s.want {
+                    Want::Job { .. } if s.job_done => return,
+                    Want::Job { id, .. } => Want::Job { id: id.clone(), after: s.job_offset },
+                    other => other.clone(),
+                }
+            };
             if std::mem::replace(&mut state.borrow_mut().suite_fetching, true) {
                 return;
             }
             let (weak2, mailbox2) = (weak.clone(), mailbox.clone());
-            suite.dashboard(session, move |f| deliver(&mailbox2, &weak2, Outcome::Fetched(f)));
+            suite.read(session, want, move |f| deliver(&mailbox2, &weak2, Outcome::Fetched(Box::new(f))));
         })
     };
+
+    *read_again.borrow_mut() = Some(read_suite.clone());
 
     // Unlock: the prompt, then the vault.
     let unlock = {
@@ -458,7 +498,9 @@ fn build(
             let due = state.borrow().suite_read_at.is_none_or(|t| t.elapsed() >= SUITE_POLL);
             if due
                 && lifecycle.left_at.get().is_none()
-                && weak.upgrade().is_some_and(|a| a.get_page() == PAGE_SUITE)
+                && weak
+                    .upgrade()
+                    .is_some_and(|a| [PAGE_SUITE, PAGE_PROJECT, PAGE_JOB].contains(&a.get_page()))
             {
                 read_suite();
             }
@@ -721,13 +763,44 @@ fn build(
     if state.borrow().session.phase() == Phase::Locked {
         Timer::single_shot(Duration::from_millis(300), move || unlock());
     }
-    // The Suite page.
-    {
-        let (weak, read_suite) = (app.as_weak(), read_suite.clone());
-        app.on_open_suite(move || {
+    // The Suite pages: the dashboard, a project, a job.
+    let show_detail = {
+        let (weak, state, read_suite, board) =
+            (app.as_weak(), state.clone(), read_suite.clone(), board.clone());
+        Rc::new(move |want: Want, page: i32, title: String| {
             let Some(app) = weak.upgrade() else { return };
-            app.set_page(PAGE_SUITE);
+            {
+                let mut s = state.borrow_mut();
+                s.want = want;
+                s.suite_read_at = None;
+                s.job_log.clear();
+                s.job_offset = 0;
+                s.job_done = false;
+            }
+            if page != PAGE_SUITE {
+                board.clear_detail(&app);
+                app.set_detail_title(title.into());
+                app.set_detail_info("Loading…".into());
+            }
+            app.set_suite_failed(false);
+            app.set_page(page);
             read_suite();
+        })
+    };
+    {
+        let show_detail = show_detail.clone();
+        app.on_open_suite(move || show_detail(Want::Dashboard, PAGE_SUITE, String::new()));
+    }
+    {
+        let show_detail = show_detail.clone();
+        app.on_open_project(move |name| {
+            show_detail(Want::Project(name.to_string()), PAGE_PROJECT, name.to_string());
+        });
+    }
+    {
+        let show_detail = show_detail.clone();
+        app.on_open_job(move |id| {
+            show_detail(Want::Job { id: id.to_string(), after: 0 }, PAGE_JOB, format!("Job {id}"));
         });
     }
     {
@@ -844,11 +917,33 @@ struct Board {
     servers: Rc<VecModel<SuiteRow>>,
     projects: Rc<VecModel<SuiteRow>>,
     jobs: Rc<VecModel<SuiteRow>>,
+    versions: Rc<VecModel<SuiteRow>>,
+    history: Rc<VecModel<SuiteRow>>,
+}
+
+fn suite_rows(lines: Vec<board::Line>) -> Vec<SuiteRow> {
+    lines
+        .into_iter()
+        .map(|l| SuiteRow {
+            title: l.title.into(),
+            detail: l.detail.into(),
+            tone: l.tone as i32,
+            key: l.key.into(),
+        })
+        .collect()
 }
 
 impl Board {
     fn new(app: &AppWindow) -> Self {
-        let board = Self { servers: Rc::default(), projects: Rc::default(), jobs: Rc::default() };
+        let board = Self {
+            servers: Rc::default(),
+            projects: Rc::default(),
+            jobs: Rc::default(),
+            versions: Rc::default(),
+            history: Rc::default(),
+        };
+        app.set_versions(ModelRc::from(board.versions.clone()));
+        app.set_history(ModelRc::from(board.history.clone()));
         app.set_servers(ModelRc::from(board.servers.clone()));
         app.set_projects(ModelRc::from(board.projects.clone()));
         app.set_jobs(ModelRc::from(board.jobs.clone()));
@@ -856,17 +951,28 @@ impl Board {
     }
 
     fn show(&self, app: &AppWindow, d: &halite_app_net::Dashboard) {
-        let rows = |lines: Vec<board::Line>| -> Vec<SuiteRow> {
-            lines
-                .into_iter()
-                .map(|l| SuiteRow { title: l.title.into(), detail: l.detail.into(), tone: l.tone as i32 })
-                .collect()
-        };
         let (servers, projects, jobs) = board::lines(d, unix_now());
-        self.servers.set_vec(rows(servers));
-        self.projects.set_vec(rows(projects));
-        self.jobs.set_vec(rows(jobs));
+        self.servers.set_vec(suite_rows(servers));
+        self.projects.set_vec(suite_rows(projects));
+        self.jobs.set_vec(suite_rows(jobs));
         app.set_suite_loaded(true);
+    }
+
+    fn show_project(&self, app: &AppWindow, p: &halite_app_net::ProjectDetail) {
+        let (info, versions, history) = board::project_lines(p, unix_now());
+        app.set_detail_info(info.into());
+        self.versions.set_vec(suite_rows(versions));
+        self.history.set_vec(suite_rows(history));
+    }
+
+    /// The project and job pages start empty.
+    fn clear_detail(&self, app: &AppWindow) {
+        self.versions.set_vec(Vec::new());
+        self.history.set_vec(Vec::new());
+        app.set_detail_title(SharedString::new());
+        app.set_detail_info(SharedString::new());
+        app.set_job_log(SharedString::new());
+        app.set_job_done(false);
     }
 
     /// Nothing from the suite stays on screen (locked or signed out).
@@ -874,32 +980,73 @@ impl Board {
         for m in [&self.servers, &self.projects, &self.jobs] {
             m.set_vec(Vec::new());
         }
+        self.clear_detail(app);
         app.set_suite_loaded(false);
         app.set_suite_failed(false);
         app.set_suite_status(SharedString::new());
     }
 }
 
-/// A dashboard read ended: keep a renewed sign-in, show the lists or why they're old.
-fn fetched(app: &AppWindow, f: Fetched, state: &Rc<RefCell<Ui>>, suite: &Arc<Suite>, board: &Board) {
+/// Whether a read answers what the Suite pages show now (the person may have moved on).
+fn still_wanted(asked: &Want, s: &Ui) -> bool {
+    match (asked, &s.want) {
+        (Want::Dashboard, Want::Dashboard) => true,
+        (Want::Project(a), Want::Project(b)) => a == b,
+        (Want::Job { id: a, after }, Want::Job { id: b, .. }) => a == b && *after == s.job_offset,
+        _ => false,
+    }
+}
+
+/// A job's state and the next piece of its log.
+fn show_job(app: &AppWindow, s: &mut Ui, job: &halite_app_net::api::Job, chunk: &halite_app_net::LogChunk) {
+    s.job_log.push_str(&chunk.text);
+    if s.job_log.len() > MAX_LOG {
+        // Keep the end, cut at a line (or at least a character) boundary.
+        let mut cut = s.job_log.len() - MAX_LOG;
+        while !s.job_log.is_char_boundary(cut) {
+            cut += 1;
+        }
+        let cut = s.job_log[cut..].find('\n').map_or(cut, |n| cut + n + 1);
+        s.job_log.drain(..cut);
+    }
+    s.job_offset = chunk.offset;
+    s.job_done = chunk.done;
+    app.set_detail_title(board::job_title(job).into());
+    app.set_detail_info(board::job_info(job, unix_now()).into());
+    app.set_job_log(s.job_log.as_str().into());
+    app.set_job_done(chunk.done);
+}
+
+/// A read ended: keep a renewed sign-in, show what was read or why it's old. True when it
+/// answered a page no longer shown, so the current one should be read now.
+fn fetched(app: &AppWindow, f: Fetched, state: &Rc<RefCell<Ui>>, suite: &Arc<Suite>, board: &Board) -> bool {
     {
         let mut s = state.borrow_mut();
         s.suite_fetching = false;
         s.suite_read_at = Some(Instant::now());
     }
-    let Fetched { renewed, result } = f;
+    let Fetched { want, renewed, result } = f;
     if state.borrow().session.phase() != Phase::Unlocked {
         // Locked meanwhile: nothing is shown, and the next unlock reads again.
-        return;
+        return false;
     }
     if let Some(next) = renewed
         && let Err(e) = state.borrow_mut().session.set_suite(Some(next))
     {
         eprintln!("cannot keep the renewed sign-in: {e}");
     }
+    if !still_wanted(&want, &state.borrow()) {
+        // Another page now: read for it.
+        state.borrow_mut().suite_read_at = None;
+        return true;
+    }
     match result {
-        Ok(d) => {
-            board.show(app, &d);
+        Ok(view) => {
+            match view {
+                View::Dashboard(d) => board.show(app, &d),
+                View::Project(p) => board.show_project(app, &p),
+                View::Job(job, chunk) => show_job(app, &mut state.borrow_mut(), &job, &chunk),
+            }
             app.set_suite_failed(false);
             app.set_suite_status("Up to date".into());
         }
@@ -918,6 +1065,7 @@ fn fetched(app: &AppWindow, f: Fetched, state: &Rc<RefCell<Ui>>, suite: &Arc<Sui
             app.set_suite_status(format!("Couldn't update: {reason}{stop}{shown}").into());
         }
     }
+    false
 }
 
 /// A backup file name with today's date (UTC), e.g. `halite-backup-2026-11-29.halb`.
