@@ -54,6 +54,19 @@ pub struct Project {
     pub last_deploy: Option<LastDeploy>,
 }
 
+/// A registered device key, as [`Api::device_key`] reads it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct DeviceKeyInfo {
+    /// The key's id.
+    pub key_id: String,
+    /// The phone's name, given when it was registered.
+    pub name: String,
+    /// When it was registered (Unix seconds).
+    pub created_at: u64,
+    /// When it last signed an action (Unix seconds); never when `None`.
+    pub last_used_at: Option<u64>,
+}
+
 /// A deploy or rollback.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Job {
@@ -435,6 +448,25 @@ impl Api {
         id_field(&answer, "key_id")
     }
 
+    /// Checks this phone's stored key is still registered: `None` when it was removed
+    /// (or isn't this person's). Called after every sign-in, so a removed key is set up again
+    /// while the sign-in is fresh, and before any action asks for biometrics.
+    ///
+    /// # Errors
+    /// See [`ApiError`].
+    pub fn device_key(
+        &self,
+        transport: &dyn Transport,
+        token: &str,
+        key_id: &str,
+    ) -> Result<Option<DeviceKeyInfo>, ApiError> {
+        match self.get(transport, token, &format!("/device-keys/{}", crate::form::encode(key_id))) {
+            Ok(info) => Ok(Some(info)),
+            Err(ApiError::Problem { status: 404, .. }) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Removes a device key (signing out on this phone).
     ///
     /// # Errors
@@ -742,6 +774,27 @@ mod tests {
         let signature = key.sign(&prepared.input);
         assert!(api.act(&suite, &token, &prepared, &key_id, &signature).unwrap().is_some());
         assert_eq!(suite.device_key_count(), 1);
+    }
+
+    #[test]
+    fn the_phone_checks_its_key_is_still_registered() {
+        let suite = FakeSuite::new();
+        let api = Api::new(&fake::config().resource);
+        let (token, key, key_id) = with_key(&suite, &api);
+        let info = api.device_key(&suite, &token, &key_id).unwrap().expect("registered");
+        assert_eq!(
+            (info.key_id.as_str(), info.name.as_str(), info.last_used_at),
+            (key_id.as_str(), "Test phone", None)
+        );
+
+        let prepared = api.prepare(&suite, &token, deploy("v1.4.1", false), &key_id, &jti(&token)).unwrap();
+        api.act(&suite, &token, &prepared, &key_id, &key.sign(&prepared.input)).unwrap();
+        assert!(api.device_key(&suite, &token, &key_id).unwrap().unwrap().last_used_at.is_some());
+
+        // Removed on the web: the phone learns it before asking for biometrics.
+        suite.remove_device_key(&key_id);
+        assert_eq!(api.device_key(&suite, &token, &key_id).unwrap(), None);
+        assert_eq!(api.device_key(&suite, &token, "dk_unknown").unwrap(), None);
     }
 
     #[test]

@@ -110,10 +110,19 @@ struct State {
     deny_next: bool,
 }
 
+/// A registered device key.
+struct FakeKey {
+    /// The raw P-256 point.
+    point: Vec<u8>,
+    name: String,
+    created_at: u64,
+    last_used_at: Option<u64>,
+}
+
 /// The CI/CD's data.
 struct Cicd {
-    /// Registered device keys: id → raw P-256 point.
-    device_keys: HashMap<String, Vec<u8>>,
+    /// Registered device keys by id.
+    device_keys: HashMap<String, FakeKey>,
     /// Unused nonces, with when they expire.
     nonces: HashMap<String, u64>,
     /// Answers already given, by device key and idempotency key, with the request body.
@@ -268,6 +277,11 @@ impl FakeSuite {
         self.cicd.lock().unwrap_or_else(std::sync::PoisonError::into_inner).device_keys.len()
     }
 
+    /// Removes a device key, as the person would on the web account page.
+    pub fn remove_device_key(&self, key_id: &str) {
+        self.cicd.lock().unwrap_or_else(std::sync::PoisonError::into_inner).device_keys.remove(key_id);
+    }
+
     /// How many API answers carried a body (polling unchanged lists should add none).
     pub fn api_bodies_sent(&self) -> u64 {
         self.bodies.load(Ordering::Relaxed)
@@ -307,7 +321,11 @@ impl FakeSuite {
                     return api_problem(400, "validation", "That isn't a P-256 public key.");
                 }
                 let id = format!("dk_{}", random());
-                c.device_keys.insert(id.clone(), spki[26..].to_vec());
+                let name = body["name"].as_str().unwrap_or_default().to_owned();
+                c.device_keys.insert(
+                    id.clone(),
+                    FakeKey { point: spki[26..].to_vec(), name, created_at: now, last_used_at: None },
+                );
                 return Response::json(201, &json!({"key_id": id}));
             }
             (Method::Delete, ["device-keys", id]) => {
@@ -327,7 +345,7 @@ impl FakeSuite {
         else {
             return api_problem(401, "device_signature_required", "Confirm on your phone.");
         };
-        let Some(point) = c.device_keys.get(&key_id).cloned() else {
+        let Some(point) = c.device_keys.get(&key_id).map(|k| k.point.clone()) else {
             return api_problem(401, "unknown_device_key", "This phone's key isn't registered.");
         };
         if c.nonces.remove(&nonce).is_none_or(|expires| expires < now) {
@@ -349,6 +367,9 @@ impl FakeSuite {
             .is_err()
         {
             return api_problem(401, "bad_signature", "The confirmation didn't check out.");
+        }
+        if let Some(k) = c.device_keys.get_mut(&key_id) {
+            k.last_used_at = Some(now);
         }
         // Idempotency keys count per device key (and so per person), as in CI/CD; checked
         // after the signature, so a retry needs a fresh nonce and signature.
@@ -485,6 +506,13 @@ impl FakeSuite {
             (Method::Get, ["servers"]) => json!(c.servers),
             (Method::Get, ["projects"]) => json!(c.projects),
             (Method::Get, ["jobs"]) => json!({"items": c.jobs, "next": null}),
+            // Only the key's owner may read it; the fake has one person, so any key is theirs.
+            (Method::Get, ["device-keys", id]) => match c.device_keys.get(*id) {
+                Some(k) => json!({
+                    "key_id": id, "name": k.name, "created_at": k.created_at, "last_used_at": k.last_used_at,
+                }),
+                None => return problem(404, "not_found", "There's no such key."),
+            },
             (Method::Get, ["projects", name]) => {
                 let name = form::parse_pairs(&format!("n={name}"))
                     .and_then(|p| p.into_iter().next())
