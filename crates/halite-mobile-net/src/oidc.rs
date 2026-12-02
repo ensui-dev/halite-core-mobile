@@ -42,16 +42,27 @@ pub struct Config {
     pub resource: String,
 }
 
+/// The owner's Halite ID.
+pub const SUITE_ISSUER: &str = "https://halite-id.ensui.dev";
+
 impl Config {
-    /// The owner's suite.
+    /// A phone app of the owner's suite. Each app has its own client and its own App Link,
+    /// `<issuer>/app/<path>/callback` (Halite ID's `[[android_app]]` path), so a link opens
+    /// only that app; there is no shared default.
     #[must_use]
-    pub fn suite() -> Self {
+    pub fn for_app(client_id: &str, path: &str, resource: &str) -> Self {
         Self {
-            issuer: "https://halite-id.ensui.dev".into(),
-            client_id: "halite-app".into(),
-            redirect_uri: "https://halite-id.ensui.dev/app/callback".into(),
-            resource: "https://halite-cicd.ensui.dev".into(),
+            issuer: SUITE_ISSUER.into(),
+            client_id: client_id.into(),
+            redirect_uri: format!("{SUITE_ISSUER}/app/{path}/callback"),
+            resource: resource.into(),
         }
+    }
+
+    /// Halite CI/CD for Android.
+    #[must_use]
+    pub fn cicd_android() -> Self {
+        Self::for_app("halite-cicd-android", "cicd", "https://halite-cicd.ensui.dev")
     }
 }
 

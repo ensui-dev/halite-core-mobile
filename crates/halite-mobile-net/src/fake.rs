@@ -76,8 +76,8 @@ pub const ISSUER: &str = "https://halite-id.fake";
 pub fn config() -> Config {
     Config {
         issuer: ISSUER.into(),
-        client_id: "halite-app".into(),
-        redirect_uri: format!("{ISSUER}/app/callback"),
+        client_id: "halite-cicd-android".into(),
+        redirect_uri: format!("{ISSUER}/app/cicd/callback"),
         resource: CICD.into(),
     }
 }

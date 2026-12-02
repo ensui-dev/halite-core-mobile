@@ -173,14 +173,14 @@ fn the_id_token_must_be_for_this_app_and_this_sign_in() {
     let signer = fake::Signer::new("other");
     let foreign = Provider { keys: jose::Keys::from_jwks(&signer.jwks()), ..provider.clone() };
     let now = id.now();
-    let good = serde_json::json!({"iss": fake::ISSUER, "sub": "u", "aud": "halite-app", "exp": now + 60, "iat": now, "nonce": "n"});
+    let good = serde_json::json!({"iss": fake::ISSUER, "sub": "u", "aud": "halite-cicd-android", "exp": now + 60, "iat": now, "nonce": "n"});
     let check = |claims: &Value, nonce| check_id_token(&signer.sign(claims), &foreign, &config, nonce, now);
     assert!(check(&good, Some("n")).is_ok());
     assert!(check(&good, Some("other")).is_err(), "nonce");
     for (field, value) in [
         ("iss", serde_json::json!("https://evil.example")),
         ("aud", serde_json::json!("another-app")),
-        ("aud", serde_json::json!(["halite-app", "another-app"])),
+        ("aud", serde_json::json!(["halite-cicd-android", "another-app"])),
         ("exp", serde_json::json!(now - SKEW - 1)),
         ("iat", serde_json::json!(now + SKEW + 1)),
         ("sub", serde_json::json!("")),
@@ -206,4 +206,16 @@ fn a_session_survives_being_stored() {
     let (_, session) = signed_in(&id);
     assert_eq!(Session::from_bytes(&session.to_bytes()), Some(session));
     assert_eq!(Session::from_bytes(b"{}"), None);
+}
+
+#[test]
+fn each_app_has_its_own_app_link() {
+    let c = Config::cicd_android();
+    assert_eq!(c.client_id, "halite-cicd-android");
+    assert_eq!(c.redirect_uri, "https://halite-id.ensui.dev/app/cicd/callback");
+    assert_eq!(c.resource, "https://halite-cicd.ensui.dev");
+    assert_eq!(
+        Config::for_app("halite-id-android", "id", "x").redirect_uri,
+        "https://halite-id.ensui.dev/app/id/callback"
+    );
 }
