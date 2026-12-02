@@ -50,7 +50,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           scripts/build-android.sh --release test
-          cd android && ./gradlew --no-daemon -q :halite-core-android:publishReleasePublicationToGitHubPackagesRepository -PcoreVersion="${TAG#v}"
+          cd android && ./gradlew --no-daemon -q :halite-core-android:publishReleasePublicationToGitHubPackagesRepository :halite-ui-android:publishReleasePublicationToGitHubPackagesRepository -PcoreVersion="${TAG#v}"
 
   apple:
     name: XCFramework to the release

@@ -1,0 +1,42 @@
+{
+  "$description": "Accent roles for id (D1, D14): the mark, where you are, focus, playful moments.",
+  "color": {
+    "$type": "color",
+    "accent": {
+      "$root": {
+        "$value": "{color.app.id.accent}",
+        "$description": "The app's accent (D1): its mark, current place in navigation, playful moments.",
+        "$extensions": {
+          "dev.ensui.halite": {
+            "m3": [
+              "secondary",
+              "tertiary"
+            ],
+            "ios": "accent"
+          }
+        }
+      },
+      "subtle": {
+        "$value": "{color.app.id.subtle}",
+        "$description": "Selected-state tint; never alone (D14 rule 3).",
+        "$extensions": {
+          "dev.ensui.halite": {
+            "m3": [
+              "secondaryContainer",
+              "tertiaryContainer",
+              "secondaryFixed",
+              "secondaryFixedDim",
+              "tertiaryFixed",
+              "tertiaryFixedDim"
+            ],
+            "ios": "accentSubtle"
+          }
+        }
+      },
+      "focus": {
+        "$value": "{color.app.id.accent}",
+        "$description": "Focus ring: 2 px with a 2 px gap (D14 rule 4)."
+      }
+    }
+  }
+}

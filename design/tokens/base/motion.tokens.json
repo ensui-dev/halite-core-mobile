@@ -1,0 +1,209 @@
+{
+  "$description": "Motion (D18): only to show what changed; each role carries web timing and phone springs.",
+  "motion": {
+    "easing": {
+      "$type": "cubicBezier",
+      "standard": {
+        "$value": [
+          0.2,
+          0,
+          0,
+          1
+        ]
+      },
+      "decelerate": {
+        "$value": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "accelerate": {
+        "$value": [
+          0.3,
+          0,
+          1,
+          1
+        ]
+      },
+      "emphasized": {
+        "$value": [
+          0.2,
+          0,
+          0,
+          1.15
+        ]
+      }
+    },
+    "duration": {
+      "$type": "duration",
+      "reduced": {
+        "$value": {
+          "value": 100,
+          "unit": "ms"
+        },
+        "$description": "Cross-fade under reduced motion, or nothing."
+      },
+      "feedback": {
+        "$value": {
+          "value": 100,
+          "unit": "ms"
+        }
+      },
+      "state": {
+        "$value": {
+          "value": 200,
+          "unit": "ms"
+        }
+      },
+      "enter": {
+        "$value": {
+          "value": 200,
+          "unit": "ms"
+        }
+      },
+      "exit": {
+        "$value": {
+          "value": 150,
+          "unit": "ms"
+        }
+      },
+      "layout": {
+        "$value": {
+          "value": 250,
+          "unit": "ms"
+        }
+      },
+      "celebrate": {
+        "$value": {
+          "value": 450,
+          "unit": "ms"
+        }
+      }
+    },
+    "transition": {
+      "$type": "transition",
+      "feedback": {
+        "$value": {
+          "duration": "{motion.duration.feedback}",
+          "delay": {
+            "value": 0,
+            "unit": "ms"
+          },
+          "timingFunction": "{motion.easing.standard}"
+        },
+        "$extensions": {
+          "dev.ensui.halite": {
+            "compose": "fastEffectsSpec()",
+            "spring": {
+              "dampingRatio": 1.0,
+              "stiffness": 3800
+            },
+            "swiftui": ".snappy(duration: 0.15)"
+          }
+        }
+      },
+      "state": {
+        "$value": {
+          "duration": "{motion.duration.state}",
+          "delay": {
+            "value": 0,
+            "unit": "ms"
+          },
+          "timingFunction": "{motion.easing.standard}"
+        },
+        "$extensions": {
+          "dev.ensui.halite": {
+            "compose": "defaultEffectsSpec()",
+            "spring": {
+              "dampingRatio": 1.0,
+              "stiffness": 1600
+            },
+            "swiftui": ".smooth(duration: 0.25)"
+          }
+        }
+      },
+      "enter": {
+        "$value": {
+          "duration": "{motion.duration.enter}",
+          "delay": {
+            "value": 0,
+            "unit": "ms"
+          },
+          "timingFunction": "{motion.easing.decelerate}"
+        },
+        "$extensions": {
+          "dev.ensui.halite": {
+            "compose": "fastSpatialSpec()",
+            "spring": {
+              "dampingRatio": 0.9,
+              "stiffness": 1400
+            },
+            "swiftui": ".smooth(duration: 0.25)"
+          }
+        }
+      },
+      "exit": {
+        "$value": {
+          "duration": "{motion.duration.exit}",
+          "delay": {
+            "value": 0,
+            "unit": "ms"
+          },
+          "timingFunction": "{motion.easing.accelerate}"
+        },
+        "$extensions": {
+          "dev.ensui.halite": {
+            "compose": "fastEffectsSpec()",
+            "spring": {
+              "dampingRatio": 1.0,
+              "stiffness": 3800
+            },
+            "swiftui": ".smooth(duration: 0.18)"
+          }
+        }
+      },
+      "layout": {
+        "$value": {
+          "duration": "{motion.duration.layout}",
+          "delay": {
+            "value": 0,
+            "unit": "ms"
+          },
+          "timingFunction": "{motion.easing.standard}"
+        },
+        "$extensions": {
+          "dev.ensui.halite": {
+            "compose": "defaultSpatialSpec()",
+            "spring": {
+              "dampingRatio": 0.9,
+              "stiffness": 700
+            },
+            "swiftui": ".smooth(duration: 0.3)"
+          }
+        }
+      },
+      "celebrate": {
+        "$value": {
+          "duration": "{motion.duration.celebrate}",
+          "delay": {
+            "value": 0,
+            "unit": "ms"
+          },
+          "timingFunction": "{motion.easing.emphasized}"
+        },
+        "$extensions": {
+          "dev.ensui.halite": {
+            "compose": "MotionScheme.expressive().defaultSpatialSpec()",
+            "spring": {
+              "dampingRatio": 0.8,
+              "stiffness": 380
+            },
+            "swiftui": ".spring(duration: 0.45, bounce: 0.2)"
+          }
+        }
+      }
+    }
+  }
+}

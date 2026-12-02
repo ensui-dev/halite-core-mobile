@@ -1,0 +1,48 @@
+{
+  "$description": "Elevation is surface steps and borders (D14, D17); one exception.",
+  "shadow": {
+    "$type": "shadow",
+    "overlay": {
+      "$value": {
+        "color": {
+          "colorSpace": "srgb",
+          "components": [
+            0.0784,
+            0.1255,
+            0.1373
+          ],
+          "alpha": 0.12,
+          "hex": "#142023"
+        },
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": 8,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 24,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
+      },
+      "$description": "Web, light theme only: menus, popovers, dialogs, the command palette, toasts. Owner exception to 'no shadows' (D17).",
+      "$extensions": {
+        "dev.ensui.halite": {
+          "platforms": [
+            "web"
+          ],
+          "themes": [
+            "light",
+            "light-hc"
+          ]
+        }
+      }
+    }
+  }
+}

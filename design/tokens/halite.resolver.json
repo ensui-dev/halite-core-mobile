@@ -1,0 +1,105 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/resolver.json",
+  "name": "Halite",
+  "version": "2025.10",
+  "description": "Halite design tokens. Inputs: theme (light, dark, light-hc, dark-hc) and app (id, cicd, projects, desk, dash, vault).",
+  "sets": {
+    "base": {
+      "sources": [
+        {
+          "$ref": "base/space.tokens.json"
+        },
+        {
+          "$ref": "base/size.tokens.json"
+        },
+        {
+          "$ref": "base/radius.tokens.json"
+        },
+        {
+          "$ref": "base/shadow.tokens.json"
+        },
+        {
+          "$ref": "base/type.tokens.json"
+        },
+        {
+          "$ref": "base/motion.tokens.json"
+        }
+      ]
+    }
+  },
+  "modifiers": {
+    "theme": {
+      "description": "Colour theme and contrast (D3, D14).",
+      "contexts": {
+        "light": [
+          {
+            "$ref": "color/light.tokens.json"
+          }
+        ],
+        "dark": [
+          {
+            "$ref": "color/dark.tokens.json"
+          }
+        ],
+        "light-hc": [
+          {
+            "$ref": "color/light-hc.tokens.json"
+          }
+        ],
+        "dark-hc": [
+          {
+            "$ref": "color/dark-hc.tokens.json"
+          }
+        ]
+      },
+      "default": "light"
+    },
+    "app": {
+      "description": "Which app's accent fills color.accent (D1).",
+      "contexts": {
+        "id": [
+          {
+            "$ref": "app/id.tokens.json"
+          }
+        ],
+        "cicd": [
+          {
+            "$ref": "app/cicd.tokens.json"
+          }
+        ],
+        "projects": [
+          {
+            "$ref": "app/projects.tokens.json"
+          }
+        ],
+        "desk": [
+          {
+            "$ref": "app/desk.tokens.json"
+          }
+        ],
+        "dash": [
+          {
+            "$ref": "app/dash.tokens.json"
+          }
+        ],
+        "vault": [
+          {
+            "$ref": "app/vault.tokens.json"
+          }
+        ]
+      },
+      "default": "cicd"
+    }
+  },
+  "resolutionOrder": [
+    {
+      "$ref": "#/sets/base"
+    },
+    {
+      "$ref": "#/modifiers/theme"
+    },
+    {
+      "$ref": "#/modifiers/app"
+    }
+  ]
+}

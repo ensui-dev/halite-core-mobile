@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the core for Android: libhalite_mobile_ffi.so for phones (arm64-v8a) and the
 # emulator (x86_64) with cargo-ndk, the Kotlin bindings with UniFFI, and (with "test") the
-# desktop library the JVM tests load. Then Gradle assembles the AAR.
+# desktop library the JVM tests load. Then Gradle assembles the AARs (the core, and the
+# suite's Compose theme, halite-ui-android).
 #
 #   scripts/build-android.sh [--release] [test]
 #
@@ -36,7 +37,7 @@ cargo run -q -p halite-mobile-ffi --features bindgen --bin uniffi-bindgen -- \
 
 cd android
 if [ "$TEST" = yes ]; then
-  ./gradlew --no-daemon -q :halite-core-android:testDebugUnitTest
+  ./gradlew --no-daemon -q :halite-core-android:testDebugUnitTest :halite-ui-android:testDebugUnitTest
 fi
-./gradlew --no-daemon -q ":halite-core-android:assemble${PROFILE^}"
+./gradlew --no-daemon -q ":halite-core-android:assemble${PROFILE^}" ":halite-ui-android:assemble${PROFILE^}"
 echo "AAR: android/$LIB/build/outputs/aar/" | sed 's#android/android/#android/#'
