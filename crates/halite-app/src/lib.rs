@@ -23,7 +23,7 @@ use halite_app_core::{Accounts, DataKey, unix_now};
 use halite_app_platform::Platform;
 use session::{BackupNeed, Created, Phase, Session, SessionError};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
-use suite::{FetchError, Fetched, SignInError, Suite, View, Want};
+use suite::{ActError, Acted, FetchError, Fetched, SignInError, Suite, View, Want};
 use zeroize::Zeroizing;
 
 /// Code Slint generates from `ui/app.slint` (not ours to lint).
@@ -131,6 +131,8 @@ enum Outcome {
     SignedIn(Result<halite_app_net::Session, SignInError>),
     /// A read for the Suite pages ended.
     Fetched(Box<Fetched>),
+    /// A deploy, rollback or abandon ended.
+    Acted(Box<Acted>),
 }
 
 /// Reads for the Suite pages (see `read_suite` in [`build`]).
@@ -174,6 +176,8 @@ struct Ui {
     job_log: String,
     job_offset: u64,
     job_done: bool,
+    /// The project on its page, as last read (to tell deploys from rollbacks).
+    project: Option<halite_app_net::ProjectDetail>,
 }
 
 impl Ui {
@@ -296,6 +300,7 @@ fn build(
         job_log: String::new(),
         job_offset: 0,
         job_done: false,
+        project: None,
     }));
     app.set_demo(START_WITH_DEMO);
     app.set_dev_tools(DEV_TOOLS);
@@ -428,6 +433,14 @@ fn build(
                 }
                 Outcome::Scanned(Err(e)) => return app.set_add_error(e.to_string().into()),
                 Outcome::SignedIn(r) => return signed_in(&app, r, &state, &suite),
+                Outcome::Acted(a) => {
+                    if acted(&app, *a, &state, &suite, &board)
+                        && let Some(read) = read_again.borrow().clone()
+                    {
+                        read();
+                    }
+                    return;
+                }
                 Outcome::Fetched(f) => {
                     if fetched(&app, *f, &state, &suite, &board)
                         && let Some(read) = read_again.borrow().clone()
@@ -798,6 +811,19 @@ fn build(
         });
     }
     {
+        let (weak, state, show_detail) = (app.as_weak(), state.clone(), show_detail.clone());
+        app.on_back_from_job(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let project = state.borrow().project.as_ref().map(|p| p.project.name.clone());
+            match project {
+                Some(name) if app.get_job_back() == PAGE_PROJECT => {
+                    show_detail(Want::Project(name.clone()), PAGE_PROJECT, name);
+                }
+                _ => show_detail(Want::Dashboard, PAGE_SUITE, String::new()),
+            }
+        });
+    }
+    {
         let show_detail = show_detail.clone();
         app.on_open_job(move |id| {
             show_detail(Want::Job { id: id.to_string(), after: 0 }, PAGE_JOB, format!("Job {id}"));
@@ -806,6 +832,82 @@ fn build(
     {
         let read_suite = read_suite.clone();
         app.on_refresh_suite(move || read_suite());
+    }
+
+    // Deploy, roll back, abandon: confirmed with this phone's key behind the system prompt.
+    {
+        let (weak, state) = (app.as_weak(), state.clone());
+        app.on_choose_version(move |version| {
+            let Some(app) = weak.upgrade() else { return };
+            let s = state.borrow();
+            let Some(p) = &s.project else { return };
+            let position = |v: &str| p.versions.iter().position(|x| x.version == v);
+            let chosen = position(&version);
+            let running = p.project.current_version.as_deref().and_then(position);
+            // Versions come newest first: one after the running one is older.
+            let rollback = matches!((chosen, running), (Some(c), Some(r)) if c > r);
+            let major = chosen.is_some_and(|c| p.versions[c].major_from_current);
+            app.set_confirm_rollback(rollback);
+            app.set_confirm_major(major);
+            app.set_confirm_ack(false);
+            app.set_confirm_error(SharedString::new());
+            app.set_confirm_version(version);
+        });
+    }
+    let act = {
+        let (weak, state, mailbox, platform, suite) =
+            (app.as_weak(), state.clone(), mailbox.clone(), platform.clone(), suite.clone());
+        Rc::new(move |action: halite_app_net::api::Action, title: String| {
+            let Some(app) = weak.upgrade() else { return };
+            let Some(session) = state.borrow().session.suite().cloned() else { return };
+            if app.get_acting() {
+                return;
+            }
+            app.set_acting(true);
+            app.set_confirm_error(SharedString::new());
+            let (weak2, mailbox2) = (weak.clone(), mailbox.clone());
+            suite.act(&platform, session, action, title, move |a| {
+                deliver(&mailbox2, &weak2, Outcome::Acted(Box::new(a)));
+            });
+        })
+    };
+    {
+        let (weak, state, act) = (app.as_weak(), state.clone(), act.clone());
+        app.on_confirm_act(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let Some(project) = state.borrow().project.as_ref().map(|p| p.project.name.clone()) else {
+                return;
+            };
+            let version = app.get_confirm_version().to_string();
+            let confirm_major = app.get_confirm_major() && app.get_confirm_ack();
+            let (action, title) = if app.get_confirm_rollback() {
+                (
+                    halite_app_net::api::Action::Rollback {
+                        project: project.clone(),
+                        version: version.clone(),
+                        confirm_major,
+                    },
+                    format!("Roll {project} back to {version}"),
+                )
+            } else {
+                (
+                    halite_app_net::api::Action::Deploy {
+                        project: project.clone(),
+                        version: version.clone(),
+                        confirm_major,
+                    },
+                    format!("Deploy {version} to {project}"),
+                )
+            };
+            act(action, title);
+        });
+    }
+    {
+        let (state, act) = (state.clone(), act.clone());
+        app.on_abandon_job(move || {
+            let Want::Job { id, .. } = state.borrow().want.clone() else { return };
+            act(halite_app_net::api::Action::Abandon { job: id.clone() }, format!("Abandon job {id}"));
+        });
     }
 
     // Halite ID: sign in, cancel, sign out (Settings).
@@ -829,11 +931,15 @@ fn build(
         app.on_suite_cancel(move || platform.cancel_sign_in());
     }
     {
-        let (weak, state, suite, board) = (app.as_weak(), state.clone(), suite.clone(), board.clone());
+        let (weak, state, suite, board, platform) =
+            (app.as_weak(), state.clone(), suite.clone(), board.clone(), platform.clone());
         app.on_suite_sign_out(move || {
             let Some(app) = weak.upgrade() else { return };
             board.clear(&app);
             suite.forget();
+            if let Err(e) = platform.delete_device_key() {
+                eprintln!("cannot delete this phone's key: {e}");
+            }
             let session = state.borrow().session.suite().cloned();
             match state.borrow_mut().session.set_suite(None) {
                 Ok(()) => {
@@ -879,9 +985,11 @@ fn show_suite(app: &AppWindow, session: &Session) {
     if let Some(s) = session.suite() {
         app.set_suite_state(SUITE_SIGNED_IN);
         app.set_suite_name(s.name.as_str().into());
+        app.set_can_deploy(s.device_key_id.is_some());
     } else {
         app.set_suite_state(SUITE_SIGNED_OUT);
         app.set_suite_name(SharedString::new());
+        app.set_can_deploy(false);
     }
 }
 
@@ -973,6 +1081,9 @@ impl Board {
         app.set_detail_info(SharedString::new());
         app.set_job_log(SharedString::new());
         app.set_job_done(false);
+        app.set_job_running(false);
+        app.set_confirm_version(SharedString::new());
+        app.set_confirm_error(SharedString::new());
     }
 
     /// Nothing from the suite stays on screen (locked or signed out).
@@ -984,6 +1095,52 @@ impl Board {
         app.set_suite_loaded(false);
         app.set_suite_failed(false);
         app.set_suite_status(SharedString::new());
+    }
+}
+
+/// A deploy, rollback or abandon ended. True when the page should be read again now.
+fn acted(app: &AppWindow, a: Acted, state: &Rc<RefCell<Ui>>, suite: &Arc<Suite>, board: &Board) -> bool {
+    app.set_acting(false);
+    if state.borrow().session.phase() != Phase::Unlocked {
+        return false;
+    }
+    let Acted { renewed, result } = a;
+    if let Some(next) = renewed
+        && let Err(e) = state.borrow_mut().session.set_suite(Some(next))
+    {
+        eprintln!("cannot keep the renewed sign-in: {e}");
+    }
+    match result {
+        Ok(Some(job)) => {
+            // Follow the job just started.
+            app.set_confirm_version(SharedString::new());
+            app.set_job_back(PAGE_PROJECT);
+            app.invoke_open_job(job.into());
+            false
+        }
+        Ok(None) => {
+            // Abandoned: read the job's new state.
+            state.borrow_mut().suite_read_at = None;
+            true
+        }
+        Err(ActError::Cancelled) => false,
+        Err(ActError::Fetch(FetchError::SignedOut)) => {
+            let _ = state.borrow_mut().session.set_suite(None);
+            suite.forget();
+            board.clear(app);
+            app.set_suite_error(FetchError::SignedOut.to_string().into());
+            show_suite(app, &state.borrow().session);
+            false
+        }
+        Err(e) => {
+            if app.get_page() == PAGE_JOB {
+                app.set_suite_failed(true);
+                app.set_suite_status(e.to_string().into());
+            } else {
+                app.set_confirm_error(e.to_string().into());
+            }
+            false
+        }
     }
 }
 
@@ -1015,6 +1172,7 @@ fn show_job(app: &AppWindow, s: &mut Ui, job: &halite_app_net::api::Job, chunk: 
     app.set_detail_info(board::job_info(job, unix_now()).into());
     app.set_job_log(s.job_log.as_str().into());
     app.set_job_done(chunk.done);
+    app.set_job_running(!chunk.done && matches!(job.state.as_str(), "sent" | "running"));
 }
 
 /// A read ended: keep a renewed sign-in, show what was read or why it's old. True when it
@@ -1044,7 +1202,10 @@ fn fetched(app: &AppWindow, f: Fetched, state: &Rc<RefCell<Ui>>, suite: &Arc<Sui
         Ok(view) => {
             match view {
                 View::Dashboard(d) => board.show(app, &d),
-                View::Project(p) => board.show_project(app, &p),
+                View::Project(p) => {
+                    board.show_project(app, &p);
+                    state.borrow_mut().project = Some(p);
+                }
                 View::Job(job, chunk) => show_job(app, &mut state.borrow_mut(), &job, &chunk),
             }
             app.set_suite_failed(false);

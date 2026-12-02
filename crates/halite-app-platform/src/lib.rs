@@ -179,6 +179,38 @@ impl Platform {
         self.inner.scan_qr(done);
     }
 
+    /// The device key's public key (SubjectPublicKeyInfo DER, P-256), if this phone has one.
+    /// The device key signs deploys and rollbacks; using it needs the fingerprint, face or
+    /// PIN every time.
+    ///
+    /// # Errors
+    /// The platform's error.
+    pub fn device_key(&self) -> Result<Option<Vec<u8>>, Error> {
+        self.inner.device_key()
+    }
+
+    /// Makes a new device key (replacing any old one) and returns its public key.
+    ///
+    /// # Errors
+    /// The platform's error.
+    pub fn create_device_key(&self) -> Result<Vec<u8>, Error> {
+        self.inner.create_device_key()
+    }
+
+    /// Deletes the device key (signing out).
+    ///
+    /// # Errors
+    /// The platform's error.
+    pub fn delete_device_key(&self) -> Result<(), Error> {
+        self.inner.delete_device_key()
+    }
+
+    /// Signs `data` with the device key behind the system prompt (ECDSA P-256 with SHA-256,
+    /// DER); `done` gets the signature, or why not.
+    pub fn sign_with_device_key(&self, data: &[u8], prompt: Prompt<'_>, done: Done) {
+        self.inner.sign_with_device_key(data, prompt, done);
+    }
+
     /// Opens `url` (Halite ID's sign-in page) in the browser. When Halite ID sends the
     /// browser back to the app's redirect URI (an App Link) with this sign-in's `state`,
     /// `done` gets that URL's bytes; a link with another state (e.g. forged by another app)

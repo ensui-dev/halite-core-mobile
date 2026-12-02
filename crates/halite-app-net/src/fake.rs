@@ -110,6 +110,13 @@ struct State {
 
 /// The CI/CD's data.
 struct Cicd {
+    /// Registered device keys: id → raw P-256 point.
+    device_keys: HashMap<String, Vec<u8>>,
+    /// Unused nonces, with when they expire.
+    nonces: HashMap<String, u64>,
+    /// Answers already given, by idempotency key.
+    done: HashMap<String, Response>,
+    next_job: u64,
     servers: Vec<Value>,
     projects: Vec<Value>,
     jobs: Vec<Value>,
@@ -122,6 +129,10 @@ struct Cicd {
 impl Cicd {
     fn sample(now: u64) -> Self {
         Self {
+            device_keys: HashMap::new(),
+            nonces: HashMap::new(),
+            done: HashMap::new(),
+            next_job: 44,
             servers: vec![
                 json!({"name": "hetzner-vc", "online": true, "agent_version": "1.1.0", "last_seen": now}),
                 json!({"name": "ovh-1", "online": true, "agent_version": "1.1.0", "last_seen": now}),
@@ -227,6 +238,11 @@ impl FakeSuite {
         self.not_before.store(self.now(), Ordering::Relaxed);
     }
 
+    /// How many device keys are registered.
+    pub fn device_key_count(&self) -> usize {
+        self.cicd.lock().unwrap_or_else(std::sync::PoisonError::into_inner).device_keys.len()
+    }
+
     /// How many API answers carried a body (polling unchanged lists should add none).
     pub fn api_bodies_sent(&self) -> u64 {
         self.bodies.load(Ordering::Relaxed)
@@ -240,6 +256,125 @@ impl FakeSuite {
                 server["online"] = json!(online);
             }
         }
+    }
+
+    /// POSTs and DELETEs: device keys, nonces and the signed actions.
+    #[allow(clippy::too_many_lines)] // One fake server route after another.
+    fn api_write(&self, r: &Request, path: &str, claims: &Value, c: &mut Cicd) -> Response {
+        let now = self.now();
+        let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+        let body: Value =
+            r.body.as_ref().and_then(|(_, b)| serde_json::from_slice(b).ok()).unwrap_or(Value::Null);
+        match (r.method, segments.as_slice()) {
+            (Method::Post, ["nonce"]) => {
+                let nonce = random();
+                c.nonces.insert(nonce.clone(), now + 60);
+                return Response::json(200, &json!({"nonce": nonce, "expires_at": now + 60}));
+            }
+            (Method::Post, ["device-keys"]) => {
+                if claims["auth_time"].as_u64().is_none_or(|t| t + 300 < now) {
+                    return api_problem(401, "reauthentication_required", "Sign in again to add this phone.");
+                }
+                let spki =
+                    body["public_key"].as_str().and_then(crate::jose::b64url_decode).unwrap_or_default();
+                // A P-256 SubjectPublicKeyInfo: a fixed 26-byte header, then the point.
+                if spki.len() != 91 || spki[26] != 4 {
+                    return api_problem(400, "validation", "That isn't a P-256 public key.");
+                }
+                let id = format!("dk_{}", random());
+                c.device_keys.insert(id.clone(), spki[26..].to_vec());
+                return Response::json(201, &json!({"key_id": id}));
+            }
+            (Method::Delete, ["device-keys", id]) => {
+                return if c.device_keys.remove(*id).is_some() {
+                    Response::json(200, &json!({}))
+                } else {
+                    api_problem(404, "not_found", "There's no such key.")
+                };
+            }
+            _ => {}
+        }
+        // The signed actions.
+        let header =
+            |name: &str| r.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.clone());
+        let (Some(key_id), Some(nonce), Some(signature)) =
+            (header("halite-device-key"), header("halite-nonce"), header("halite-signature"))
+        else {
+            return api_problem(401, "device_signature_required", "Confirm on your phone.");
+        };
+        // Idempotency keys count per device key (and so per person), as the CI/CD will.
+        let done_key = header("idempotency-key").map(|k| format!("{key_id} {k}"));
+        if let Some(earlier) = done_key.as_ref().and_then(|k| c.done.get(k)) {
+            return earlier.clone();
+        }
+        let Some(point) = c.device_keys.get(&key_id).cloned() else {
+            return api_problem(401, "unknown_device_key", "This phone's key isn't registered.");
+        };
+        if c.nonces.remove(&nonce).is_none_or(|expires| expires < now) {
+            return api_problem(401, "nonce_expired", "That took too long. Try again.");
+        }
+        let full_path = format!("/api/v1{path}");
+        let raw_body = r.body.as_ref().map_or(&[][..], |(_, b)| b.as_slice());
+        let input = crate::api::signing_input(
+            "POST",
+            &full_path,
+            raw_body,
+            &nonce,
+            &key_id,
+            claims["jti"].as_str().unwrap_or_default(),
+        );
+        let signature = crate::jose::b64url_decode(&signature).unwrap_or_default();
+        if ring::signature::UnparsedPublicKey::new(&ring::signature::ECDSA_P256_SHA256_ASN1, &point)
+            .verify(&input, &signature)
+            .is_err()
+        {
+            return api_problem(401, "bad_signature", "The confirmation didn't check out.");
+        }
+        let response = match (r.method, segments.as_slice()) {
+            (Method::Post, [_, project, kind @ ("deploy" | "rollback")]) => {
+                let version = body["version"].as_str().unwrap_or_default().to_owned();
+                let known = c
+                    .versions
+                    .get(*project)
+                    .and_then(|vs| vs.iter().find(|v| v["version"] == version.as_str()));
+                match known {
+                    None => api_problem(400, "validation", "There's no such version."),
+                    Some(v) if v["major_from_current"] == true && body["confirm_major"] != true => {
+                        api_problem(409, "major_confirmation_required", "Confirm the major-version change.")
+                    }
+                    Some(_) if c.jobs.iter().any(|j| j["project"] == *project && j["state"] == "running") => {
+                        api_problem(409, "conflict", "A job is already running for this project.")
+                    }
+                    Some(_) => {
+                        let id = c.next_job;
+                        c.next_job += 1;
+                        c.jobs.insert(
+                            0,
+                            json!({"id": id, "project": project, "kind": kind, "version": version,
+                                   "state": "running", "by": self.login, "started_at": now, "finished_at": null}),
+                        );
+                        c.logs.insert(id.to_string(), "queued\n".into());
+                        Response::json(202, &json!({"job_id": id}))
+                    }
+                }
+            }
+            (Method::Post, ["jobs", id, "abandon"]) => {
+                match c.jobs.iter_mut().find(|j| j["id"].to_string().trim_matches('"') == *id) {
+                    Some(j) if j["state"] == "running" || j["state"] == "sent" => {
+                        j["state"] = json!("abandoned");
+                        j["finished_at"] = json!(now);
+                        Response::json(200, &json!({}))
+                    }
+                    Some(_) => api_problem(409, "conflict", "That job has already ended."),
+                    None => api_problem(404, "not_found", "There's no such job."),
+                }
+            }
+            _ => api_problem(404, "not_found", "There's nothing here."),
+        };
+        if let Some(k) = done_key {
+            c.done.insert(k, response.clone());
+        }
+        response
     }
 
     /// Ends a running job: `state` (e.g. `succeeded`), with `log` appended.
@@ -256,17 +391,7 @@ impl FakeSuite {
     }
 
     fn api(&self, r: &Request, path: &str) -> Response {
-        let problem = |status: u16, code: &str, detail: &str| {
-            let mut response = Response::json(
-                status,
-                &json!({"type": "about:blank", "title": detail, "status": status, "detail": detail, "code": code}),
-            );
-            response.headers = vec![("content-type".into(), "application/problem+json".into())];
-            if code == "invalid_token" {
-                response.headers.push(("www-authenticate".into(), r#"Bearer error="invalid_token""#.into()));
-            }
-            response
-        };
+        let problem = api_problem;
         let token = r
             .headers
             .iter()
@@ -274,7 +399,7 @@ impl FakeSuite {
             .and_then(|(_, v)| v.strip_prefix("Bearer "));
         let keys = crate::jose::Keys::from_jwks(&self.signer.jwks());
         let claims = token.and_then(|t| crate::jose::verify(t, &keys).ok());
-        let valid = claims.is_some_and(|c| {
+        let valid = claims.as_ref().is_some_and(|c| {
             c["aud"] == self.config.resource
                 && c["exp"].as_u64().is_some_and(|exp| exp > self.now())
                 && c["iat"].as_u64().is_some_and(|iat| iat >= self.not_before.load(Ordering::Relaxed))
@@ -282,7 +407,10 @@ impl FakeSuite {
         if !valid {
             return problem(401, "invalid_token", "Sign in again.");
         }
-        let c = self.cicd.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut c = self.cicd.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if r.method != Method::Get {
+            return self.api_write(r, path, claims.as_ref().unwrap_or(&Value::Null), &mut c);
+        }
         let (path, query) = path.split_once('?').unwrap_or((path, ""));
         let job_id = |j: &Value| j["id"].to_string().trim_matches('"').to_owned();
         let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
@@ -506,6 +634,66 @@ impl FakeSuite {
         s.refresh.get(refresh_token).is_some_and(|t| s.revoked.contains(&t.family))
     }
 }
+
+/// A problem document (RFC 9457) as the CI/CD sends it.
+fn api_problem(status: u16, code: &str, detail: &str) -> Response {
+    let mut response = Response::json(
+        status,
+        &json!({"type": "about:blank", "title": detail, "status": status, "detail": detail, "code": code}),
+    );
+    response.headers = vec![("content-type".into(), "application/problem+json".into())];
+    if code == "invalid_token" {
+        response.headers.push(("www-authenticate".into(), r#"Bearer error="invalid_token""#.into()));
+    }
+    response
+}
+
+/// A phone's device key for tests: a P-256 key that signs like Android's
+/// `SHA256withECDSA` (DER signatures).
+pub struct DeviceKey(ring::signature::EcdsaKeyPair);
+
+impl Default for DeviceKey {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl DeviceKey {
+    /// A new key.
+    ///
+    /// # Panics
+    /// When the system's random source fails.
+    #[must_use]
+    pub fn new() -> Self {
+        let rng = SystemRandom::new();
+        let alg = &ring::signature::ECDSA_P256_SHA256_ASN1_SIGNING;
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(alg, &rng).expect("a key");
+        Self(EcdsaKeyPair::from_pkcs8(alg, pkcs8.as_ref(), &rng).expect("a key"))
+    }
+
+    /// The public key as SubjectPublicKeyInfo DER.
+    #[must_use]
+    pub fn spki(&self) -> Vec<u8> {
+        let mut out = P256_SPKI_HEADER.to_vec();
+        out.extend_from_slice(self.0.public_key().as_ref());
+        out
+    }
+
+    /// A DER signature of `input`.
+    ///
+    /// # Panics
+    /// When signing fails (it doesn't).
+    #[must_use]
+    pub fn sign(&self, input: &[u8]) -> Vec<u8> {
+        self.0.sign(&SystemRandom::new(), input).expect("signing").as_ref().to_vec()
+    }
+}
+
+/// The DER header of a P-256 SubjectPublicKeyInfo, before the 65-byte point.
+pub const P256_SPKI_HEADER: [u8; 26] = [
+    0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86,
+    0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
+];
 
 impl Transport for FakeSuite {
     fn send(&self, r: &Request) -> Result<Response, NetError> {

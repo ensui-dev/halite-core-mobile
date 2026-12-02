@@ -253,6 +253,34 @@ impl Android {
         })
     }
 
+    pub fn device_key(&self) -> Result<Option<Vec<u8>>, Error> {
+        self.with_env(|env, class, _| {
+            let key = env.call_static_method(class, "deviceKeyPublic", "()[B", &[])?.l()?;
+            if key.is_null() {
+                return Ok(None);
+            }
+            Ok(Some(env.convert_byte_array(JByteArray::from(key))?))
+        })
+    }
+
+    pub fn create_device_key(&self) -> Result<Vec<u8>, Error> {
+        self.with_env(|env, class, _| {
+            let key = env.call_static_method(class, "createDeviceKey", "()[B", &[])?.l()?;
+            env.convert_byte_array(JByteArray::from(key))
+        })
+    }
+
+    pub fn delete_device_key(&self) -> Result<(), Error> {
+        self.with_env(|env, class, _| {
+            env.call_static_method(class, "deleteDeviceKey", "()V", &[])?;
+            Ok(())
+        })
+    }
+
+    pub fn sign_with_device_key(&self, data: &[u8], prompt: Prompt<'_>, done: Done) {
+        self.prompt("signWithDeviceKey", data, prompt, done);
+    }
+
     fn prompt(&self, method: &str, input: &[u8], prompt: Prompt<'_>, done: Done) {
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         if let Ok(mut p) = pending().lock() {

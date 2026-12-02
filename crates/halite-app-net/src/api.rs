@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 
-use crate::http::{NetError, Request, Transport};
+use crate::http::{Method, NetError, Request, Transport};
 
 /// A server running the CI/CD agent.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -123,6 +123,95 @@ pub struct LogChunk {
     pub text: String,
     /// The job has ended: no more text will come.
     pub done: bool,
+}
+
+/// Something that changes a server, so it needs the device key's signature (decision D40).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// Deploy `version` of `project`.
+    Deploy {
+        /// The project.
+        project: String,
+        /// The version.
+        version: String,
+        /// The person confirmed a major-version change.
+        confirm_major: bool,
+    },
+    /// Roll `project` back to `version`.
+    Rollback {
+        /// The project.
+        project: String,
+        /// The version.
+        version: String,
+        /// The person confirmed a major-version change.
+        confirm_major: bool,
+    },
+    /// Give up on a job that's stuck.
+    Abandon {
+        /// The job.
+        job: String,
+    },
+}
+
+impl Action {
+    /// The request's path under the API's base and its JSON body.
+    fn path_and_body(&self) -> (String, Vec<u8>) {
+        let enc = crate::form::encode;
+        match self {
+            Self::Deploy { project, version, confirm_major } => (
+                format!("/projects/{}/deploy", enc(project)),
+                serde_json::json!({"version": version, "confirm_major": confirm_major})
+                    .to_string()
+                    .into_bytes(),
+            ),
+            Self::Rollback { project, version, confirm_major } => (
+                format!("/projects/{}/rollback", enc(project)),
+                serde_json::json!({"version": version, "confirm_major": confirm_major})
+                    .to_string()
+                    .into_bytes(),
+            ),
+            Self::Abandon { job } => (format!("/jobs/{}/abandon", enc(job)), Vec::new()),
+        }
+    }
+}
+
+/// What the device key signs for a request: the agreed `halite-signed-request-v1` lines
+/// joined by `\n`: the method, the path (with query) as the server sees it, the body's
+/// SHA-256 (base64url), the server's nonce, the key's id and the access token's `jti`
+/// (which ties the signature to this sign-in).
+#[must_use]
+pub fn signing_input(method: &str, path: &str, body: &[u8], nonce: &str, key_id: &str, jti: &str) -> Vec<u8> {
+    let body_hash = crate::jose::b64url(ring::digest::digest(&ring::digest::SHA256, body).as_ref());
+    ["halite-signed-request-v1", method, path, &body_hash, nonce, key_id, jti].join("\n").into_bytes()
+}
+
+/// A signed action, ready to send once the device key has signed [`Prepared::input`].
+#[derive(Debug, Clone)]
+pub struct Prepared {
+    /// What is being done.
+    pub action: Action,
+    /// The server's one-time nonce.
+    pub nonce: String,
+    /// The bytes to sign.
+    pub input: Vec<u8>,
+    /// Sent again with a retry, so the server does it once.
+    pub idempotency_key: String,
+}
+
+/// A new random idempotency key (UUID version 4 format).
+#[must_use]
+pub fn idempotency_key() -> String {
+    use ring::rand::SecureRandom as _;
+    let mut b = [0u8; 16];
+    let _ = ring::rand::SystemRandom::new().fill(&mut b);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let h = b.iter().fold(String::with_capacity(32), |mut h, x| {
+        use std::fmt::Write as _;
+        let _ = write!(h, "{x:02x}");
+        h
+    });
+    format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
 }
 
 /// Ids may come as numbers or strings; the app keeps them as text.
@@ -253,6 +342,130 @@ impl Api {
         serde_json::from_slice(&body).map_err(|e| ApiError::Malformed(e.to_string()))
     }
 
+    /// POSTs a JSON `body` to `path` with extra `headers`; the answer as JSON (`null` when
+    /// there's no body).
+    fn post(
+        &self,
+        transport: &dyn Transport,
+        token: &str,
+        path: &str,
+        body: Vec<u8>,
+        headers: Vec<(String, String)>,
+    ) -> Result<serde_json::Value, ApiError> {
+        let mut request = Request {
+            method: Method::Post,
+            url: format!("{}{path}", self.base),
+            headers,
+            body: Some(("application/json".into(), body)),
+        };
+        request.headers.push(("authorization".into(), format!("Bearer {token}")));
+        request.headers.push(("accept".into(), "application/json".into()));
+        let response = transport.send(&request)?;
+        if !response.ok() {
+            return Err(problem(response.status, &response.body, response.header("www-authenticate")));
+        }
+        if response.body.is_empty() {
+            return Ok(serde_json::Value::Null);
+        }
+        serde_json::from_slice(&response.body).map_err(|e| ApiError::Malformed(e.to_string()))
+    }
+
+    /// Registers this phone's device key (base64url SPKI DER, P-256). Needs a fresh
+    /// sign-in (within 5 minutes). Returns the key's id.
+    ///
+    /// # Errors
+    /// See [`ApiError`].
+    pub fn register_key(
+        &self,
+        transport: &dyn Transport,
+        token: &str,
+        name: &str,
+        spki: &[u8],
+    ) -> Result<String, ApiError> {
+        let body =
+            serde_json::json!({"name": name, "public_key": crate::jose::b64url(spki), "attestation": null});
+        let answer =
+            self.post(transport, token, "/device-keys", body.to_string().into_bytes(), Vec::new())?;
+        id_field(&answer, "key_id")
+    }
+
+    /// Removes a device key (signing out on this phone).
+    ///
+    /// # Errors
+    /// See [`ApiError`].
+    pub fn remove_key(&self, transport: &dyn Transport, token: &str, key_id: &str) -> Result<(), ApiError> {
+        let mut request = Request {
+            method: Method::Delete,
+            url: format!("{}/device-keys/{}", self.base, crate::form::encode(key_id)),
+            headers: vec![("authorization".into(), format!("Bearer {token}"))],
+            body: None,
+        };
+        request.headers.push(("accept".into(), "application/json".into()));
+        let response = transport.send(&request)?;
+        if response.ok() {
+            Ok(())
+        } else {
+            Err(problem(response.status, &response.body, response.header("www-authenticate")))
+        }
+    }
+
+    /// Gets a nonce and the bytes the device key must sign for `action`.
+    ///
+    /// # Errors
+    /// See [`ApiError`].
+    pub fn prepare(
+        &self,
+        transport: &dyn Transport,
+        token: &str,
+        action: Action,
+        key_id: &str,
+        jti: &str,
+    ) -> Result<Prepared, ApiError> {
+        let answer = self.post(transport, token, "/nonce", Vec::new(), Vec::new())?;
+        let nonce = answer
+            .get("nonce")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| ApiError::Malformed("no nonce".into()))?
+            .to_owned();
+        let (path, body) = action.path_and_body();
+        let full_path = format!("{}{path}", self.base_path());
+        let input = signing_input("POST", &full_path, &body, &nonce, key_id, jti);
+        Ok(Prepared { action, nonce, input, idempotency_key: idempotency_key() })
+    }
+
+    /// Sends a prepared action with the device key's DER signature. Returns the job it
+    /// started, if any.
+    ///
+    /// # Errors
+    /// See [`ApiError`] (e.g. `bad_signature`, `nonce_expired`,
+    /// `major_confirmation_required`, `conflict`).
+    pub fn act(
+        &self,
+        transport: &dyn Transport,
+        token: &str,
+        prepared: &Prepared,
+        key_id: &str,
+        signature: &[u8],
+    ) -> Result<Option<String>, ApiError> {
+        let (path, body) = prepared.action.path_and_body();
+        let headers = vec![
+            ("halite-device-key".into(), key_id.to_owned()),
+            ("halite-nonce".into(), prepared.nonce.clone()),
+            ("halite-signature".into(), crate::jose::b64url(signature)),
+            ("idempotency-key".into(), prepared.idempotency_key.clone()),
+        ];
+        let answer = self.post(transport, token, &path, body, headers)?;
+        Ok(id_field(&answer, "job_id").ok())
+    }
+
+    /// The path part of the base URL (e.g. `/api/v1`), as the server sees requests.
+    fn base_path(&self) -> &str {
+        self.base
+            .find("://")
+            .and_then(|i| self.base[i + 3..].find('/').map(|j| &self.base[i + 3 + j..]))
+            .unwrap_or("")
+    }
+
     /// Everything the dashboard shows.
     ///
     /// # Errors
@@ -305,6 +518,15 @@ impl Api {
         if let Ok(mut c) = self.cache.lock() {
             c.clear();
         }
+    }
+}
+
+/// An id field, number or text.
+fn id_field(v: &serde_json::Value, name: &str) -> Result<String, ApiError> {
+    match v.get(name) {
+        Some(serde_json::Value::String(s)) => Ok(s.clone()),
+        Some(serde_json::Value::Number(n)) => Ok(n.to_string()),
+        _ => Err(ApiError::Malformed(format!("no {name}"))),
     }
 }
 
@@ -403,6 +625,117 @@ mod tests {
         assert!(rest.done);
         assert_eq!(rest.text, "done\n", "only what came after");
         assert_eq!(api.job(&suite, &token, "43").unwrap().state, "succeeded");
+    }
+
+    /// A fresh sign-in's token, and the phone's key registered with it.
+    fn with_key(suite: &FakeSuite, api: &Api) -> (String, crate::fake::DeviceKey, String) {
+        let token = token(suite);
+        let key = crate::fake::DeviceKey::new();
+        let key_id = api.register_key(suite, &token, "Test phone", &key.spki()).unwrap();
+        (token, key, key_id)
+    }
+
+    fn jti(token: &str) -> String {
+        crate::jose::claims_unverified(token).unwrap()["jti"].as_str().unwrap().to_owned()
+    }
+
+    fn deploy(version: &str, confirm_major: bool) -> Action {
+        Action::Deploy { project: "vclubroom".into(), version: version.into(), confirm_major }
+    }
+
+    #[test]
+    fn a_signed_deploy_starts_a_job_once() {
+        let suite = FakeSuite::new();
+        let api = Api::new(&fake::config().resource);
+        let (token, key, key_id) = with_key(&suite, &api);
+        let prepared = api.prepare(&suite, &token, deploy("1.4.1", false), &key_id, &jti(&token)).unwrap();
+        let signature = key.sign(&prepared.input);
+        let job = api.act(&suite, &token, &prepared, &key_id, &signature).unwrap().expect("a job");
+        assert_eq!(api.job(&suite, &token, &job).unwrap().state, "running");
+        // The same request again (a retry): the same answer, not a second job.
+        assert_eq!(api.act(&suite, &token, &prepared, &key_id, &signature).unwrap(), Some(job));
+    }
+
+    #[test]
+    fn a_wrong_or_missing_signature_is_refused() {
+        let suite = FakeSuite::new();
+        let api = Api::new(&fake::config().resource);
+        let (token, key, key_id) = with_key(&suite, &api);
+        let code = |r: Result<Option<String>, ApiError>| match r {
+            Err(ApiError::Problem { code, .. }) => code,
+            other => panic!("{other:?}"),
+        };
+
+        // Signed by another key.
+        let p = api.prepare(&suite, &token, deploy("1.4.1", false), &key_id, &jti(&token)).unwrap();
+        let stranger = crate::fake::DeviceKey::new();
+        assert_eq!(code(api.act(&suite, &token, &p, &key_id, &stranger.sign(&p.input))), "bad_signature");
+
+        // A signature for a different action can't be reused.
+        let p = api.prepare(&suite, &token, deploy("1.4.1", false), &key_id, &jti(&token)).unwrap();
+        let mut other = p.clone();
+        other.action =
+            Action::Rollback { project: "vclubroom".into(), version: "1.4.1".into(), confirm_major: false };
+        assert_eq!(code(api.act(&suite, &token, &other, &key_id, &key.sign(&p.input))), "bad_signature");
+
+        // A nonce works once.
+        let p = api.prepare(&suite, &token, deploy("1.4.1", false), &key_id, &jti(&token)).unwrap();
+        let sig = key.sign(&p.input);
+        api.act(&suite, &token, &p, &key_id, &sig).unwrap();
+        let mut again = p.clone();
+        again.idempotency_key = idempotency_key();
+        assert_eq!(code(api.act(&suite, &token, &again, &key_id, &sig)), "nonce_expired");
+
+        assert_eq!(code(api.act(&suite, &token, &p, "dk_unknown", &sig)), "unknown_device_key");
+    }
+
+    #[test]
+    fn a_major_change_needs_confirming_and_one_job_runs_at_a_time() {
+        let suite = FakeSuite::new();
+        let api = Api::new(&fake::config().resource);
+        let (token, key, key_id) = with_key(&suite, &api);
+        let run = |action: Action| {
+            let p = api.prepare(&suite, &token, action, &key_id, &jti(&token)).unwrap();
+            api.act(&suite, &token, &p, &key_id, &key.sign(&p.input))
+        };
+        assert!(
+            matches!(run(deploy("2.0.0", false)), Err(ApiError::Problem { status: 409, ref code, .. }) if code == "major_confirmation_required")
+        );
+        let job = run(deploy("2.0.0", true)).unwrap().unwrap();
+        assert!(
+            matches!(run(deploy("1.4.2", false)), Err(ApiError::Problem { ref code, .. }) if code == "conflict")
+        );
+        assert_eq!(run(Action::Abandon { job: job.clone() }).unwrap(), None);
+        assert_eq!(api.job(&suite, &token, &job).unwrap().state, "abandoned");
+    }
+
+    #[test]
+    fn adding_a_key_needs_a_fresh_sign_in() {
+        let suite = FakeSuite::new();
+        let api = Api::new(&fake::config().resource);
+        let old = token(&suite);
+        suite.advance(301);
+        let key = crate::fake::DeviceKey::new();
+        assert!(matches!(
+            api.register_key(&suite, &old, "Phone", &key.spki()),
+            Err(ApiError::Problem { ref code, .. }) if code == "reauthentication_required"
+        ));
+        assert!(matches!(
+            api.register_key(&suite, &token(&suite), "Phone", &[1, 2, 3]),
+            Err(ApiError::Problem { status: 400, .. })
+        ));
+    }
+
+    #[test]
+    fn the_signing_input_is_the_agreed_lines() {
+        let input = signing_input("POST", "/api/v1/jobs/7/abandon", b"", "n1", "dk_1", "j1");
+        assert_eq!(
+            String::from_utf8(input).unwrap(),
+            "halite-signed-request-v1\nPOST\n/api/v1/jobs/7/abandon\n47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\nn1\ndk_1\nj1"
+        );
+        let k = idempotency_key();
+        assert_eq!(k.len(), 36);
+        assert_eq!(&k[14..15], "4");
     }
 
     #[test]
