@@ -1,4 +1,4 @@
-//! Halite CI/CD's JSON API (`/api/v1`), as agreed for M2 (suite decisions D39–D42): servers,
+//! Halite Deploy's JSON API (`/api/v1`), as agreed for M2 (suite decisions D39–D42): servers,
 //! projects and jobs, with a Bearer access token from Halite ID. GETs carry the last
 //! `ETag`, so polling an unchanged list costs a `304` and no body. Errors are RFC 9457
 //! problem documents with a `code` the app acts on.
@@ -12,7 +12,7 @@ use serde::{Deserialize, Deserializer};
 
 use crate::http::{Method, NetError, Request, Transport};
 
-/// A server running the CI/CD agent.
+/// A server running the Halite Deploy agent.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Server {
     /// Its name.
@@ -79,7 +79,7 @@ pub struct Job {
     pub kind: String,
     /// The version deployed.
     pub version: String,
-    /// CI/CD's state: `sent`, `running`, `lost` (the agent lost contact mid-job; not
+    /// Halite Deploy's state: `sent`, `running`, `lost` (the agent lost contact mid-job; not
     /// finished), `succeeded`, `failed`, `rejected` or `broken`. See [`JobPhase`].
     pub state: String,
     /// Who started it.
@@ -89,7 +89,7 @@ pub struct Job {
     /// When it ended.
     #[serde(default)]
     pub finished_at: Option<u64>,
-    /// CI/CD's note about it (why it failed, …), if any.
+    /// Halite Deploy's note about it (why it failed, …), if any.
     #[serde(default)]
     pub message: Option<String>,
 }
@@ -120,7 +120,7 @@ impl Job {
         }
     }
 
-    /// Whether this person may abandon it: CI/CD allows it for admins, on lost jobs only.
+    /// Whether this person may abandon it: Halite Deploy allows it for admins, on lost jobs only.
     #[must_use]
     pub fn can_abandon(&self, is_admin: bool) -> bool {
         is_admin && self.phase() == JobPhase::Lost
@@ -264,7 +264,7 @@ pub fn idempotency_key() -> String {
     format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
 }
 
-/// The one version a rollback can go to: the release before the live one (CI/CD rolls
+/// The one version a rollback can go to: the release before the live one (Halite Deploy rolls
 /// back to the previous release, not to any version). Versions come newest first.
 #[must_use]
 pub fn rollback_target(detail: &ProjectDetail) -> Option<&Version> {
@@ -322,9 +322,9 @@ impl fmt::Display for ApiError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Net(e) => write!(f, "{e}"),
-            Self::Unauthorized => f.write_str("Halite CI/CD didn't accept the sign-in."),
+            Self::Unauthorized => f.write_str("Halite Deploy didn't accept the sign-in."),
             Self::Problem { detail, .. } => f.write_str(detail),
-            Self::Malformed(e) => write!(f, "Halite CI/CD answered unexpectedly ({e})."),
+            Self::Malformed(e) => write!(f, "Halite Deploy answered unexpectedly ({e})."),
         }
     }
 }
@@ -347,7 +347,7 @@ struct Problem {
     code: Option<String>,
 }
 
-/// Halite CI/CD's API at `base` (e.g. `https://halite-cicd.ensui.dev/api/v1`).
+/// Halite Deploy's API at `base` (e.g. `https://deploy.halite.sh/api/v1`).
 pub struct Api {
     base: String,
     /// Each URL's last `ETag` and body.
@@ -361,7 +361,7 @@ impl fmt::Debug for Api {
 }
 
 impl Api {
-    /// The API of the CI/CD at `resource` (its URL, as in the access token's audience).
+    /// The API of Halite Deploy at `resource` (its URL, as in the access token's audience).
     #[must_use]
     pub fn new(resource: &str) -> Self {
         Self { base: format!("{}/api/v1", resource.trim_end_matches('/')), cache: Mutex::default() }
@@ -526,7 +526,7 @@ impl Api {
 
     /// Prepares `previous` again for a retry (after a timeout, or a `409 in_progress`): a
     /// fresh nonce and so a fresh signature (a new prompt), the same idempotency key, so
-    /// CI/CD does it once and answers the retry with the first result.
+    /// Halite Deploy does it once and answers the retry with the first result.
     ///
     /// # Errors
     /// See [`ApiError`].
@@ -668,7 +668,7 @@ fn problem(status: u16, body: &[u8], challenge: Option<&str>) -> ApiError {
     }
     let detail = parsed
         .and_then(|p| p.detail.or_else(|| (!p.title.is_empty()).then_some(p.title)))
-        .unwrap_or_else(|| format!("Halite CI/CD answered with status {status}."));
+        .unwrap_or_else(|| format!("Halite Deploy answered with status {status}."));
     ApiError::Problem { status, code, detail }
 }
 
@@ -729,7 +729,7 @@ mod tests {
             ApiError::Problem {
                 status: 502,
                 code: String::new(),
-                detail: "Halite CI/CD answered with status 502.".into()
+                detail: "Halite Deploy answered with status 502.".into()
             }
         );
         assert_eq!(problem(401, b"", Some(r#"Bearer error="invalid_token""#)), ApiError::Unauthorized);

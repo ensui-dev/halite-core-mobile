@@ -1,6 +1,6 @@
 //! Signing in through Halite ID: OpenID Connect's authorization code flow for an app that
 //! can't keep a secret (RFC 8252), with PKCE (S256), `state` and `nonce`, and a resource
-//! indicator (RFC 8707) so the access token is for Halite CI/CD.
+//! indicator (RFC 8707) so the access token is for Halite Deploy.
 //!
 //! 1. [`Provider::discover`] reads Halite ID's discovery document and signing keys.
 //! 2. [`begin`] makes the sign-in URL to open in the browser, and the [`Pending`] secrets
@@ -38,12 +38,12 @@ pub struct Config {
     pub client_id: String,
     /// Where Halite ID sends the browser back (the App Link).
     pub redirect_uri: String,
-    /// The app the access token is for (Halite CI/CD's URL).
+    /// The app the access token is for (Halite Deploy's URL).
     pub resource: String,
 }
 
 /// The owner's Halite ID.
-pub const SUITE_ISSUER: &str = "https://halite-id.ensui.dev";
+pub const SUITE_ISSUER: &str = "https://id.halite.sh";
 
 impl Config {
     /// A phone app of the owner's suite. Each app has its own client and its own App Link,
@@ -59,10 +59,10 @@ impl Config {
         }
     }
 
-    /// Halite CI/CD for Android.
+    /// Halite Deploy for Android.
     #[must_use]
-    pub fn cicd_android() -> Self {
-        Self::for_app("halite-cicd-android", "cicd", "https://halite-cicd.ensui.dev")
+    pub fn deploy_android() -> Self {
+        Self::for_app("halite-deploy-android", "deploy", "https://deploy.halite.sh")
     }
 }
 
@@ -285,7 +285,7 @@ pub struct Session {
     pub access_expires_at: u64,
     /// The refresh token.
     pub refresh_token: Zeroizing<String>,
-    /// This phone's device key, as registered with Halite CI/CD (its id), if it is.
+    /// This phone's device key, as registered with Halite Deploy (its id), if it is.
     #[serde(default)]
     pub device_key_id: Option<String>,
 }

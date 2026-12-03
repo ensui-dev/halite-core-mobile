@@ -1,5 +1,5 @@
 //! The Halite app's network side: HTTPS requests ([`http`]), checking Halite ID's signed
-//! tokens ([`jose`]), signing in through Halite ID ([`oidc`]) and Halite CI/CD's API
+//! tokens ([`jose`]), signing in through Halite ID ([`oidc`]) and Halite Deploy's API
 //! ([`api`]). No UI and no platform
 //! APIs, so it's all tested on the desktop, against the in-memory Halite ID in [`fake`].
 

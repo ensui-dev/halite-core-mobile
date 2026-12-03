@@ -11,7 +11,7 @@ this core as a package (an AAR from GitHub Packages, an XCFramework release asse
 | Path | What |
 |---|---|
 | `crates/halite-mobile` | The core: vault and its files, unlocked-vault session, accounts and codes, otpauth, backups, QR. |
-| `crates/halite-mobile-net` | Sign-in through Halite ID (OIDC with PKCE), the CI/CD API, device-key request signing; an in-memory fake suite for tests. |
+| `crates/halite-mobile-net` | Sign-in through Halite ID (OIDC with PKCE), the Halite Deploy API, device-key request signing; an in-memory fake suite for tests. |
 | `crates/halite-mobile-ffi` | The UniFFI exports and the binding generator (`uniffi-bindgen`). |
 | `android/` | Gradle project for the AARs `halite-core-android` (bindings + `libhalite_mobile_ffi.so`) and `halite-ui-android` (the suite's Compose theme), with their tests. |
 | `design/tokens/` | A copy of the approved design tokens (`SOURCE` names the design commit); `scripts/gen-ui-tokens.py` generates the theme's colours from them. |
