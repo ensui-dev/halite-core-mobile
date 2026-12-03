@@ -35,6 +35,7 @@ host=$(rustc -vV | sed -n 's/^host: //p')
   generate --library "target/release/libhalite_mobile_ffi.dylib" --language swift --no-format --out-dir "$OUT/swift"
 cp "$OUT/swift/HaliteCoreFFI.h" "$OUT/headers/"
 cp "$OUT/swift/HaliteCoreFFI.modulemap" "$OUT/headers/module.modulemap"
+mkdir -p apple/Sources/HaliteCore  # only the generated file lives there, and it is gitignored
 cp "$OUT/swift/HaliteCore.swift" apple/Sources/HaliteCore/HaliteCore.swift
 
 # One library per platform: the simulators and macOS each combine their two architectures.
