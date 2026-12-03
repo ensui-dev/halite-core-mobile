@@ -3,10 +3,10 @@
 
 use std::fmt;
 
-use halite_auth::totp;
+use ring::hmac;
 use zeroize::Zeroizing;
 
-use crate::otpauth::{self, OtpAuth, ParseError};
+use crate::otpauth::{self, Algorithm, CodeSettings, OtpAuth, ParseError};
 
 /// One account in the authenticator.
 #[derive(Clone, PartialEq, Eq)]
@@ -19,6 +19,8 @@ pub struct Account {
     pub account: String,
     /// Wiped from memory when the account is dropped.
     secret: Zeroizing<Vec<u8>>,
+    /// How its codes are made.
+    pub settings: CodeSettings,
 }
 
 impl fmt::Debug for Account {
@@ -27,6 +29,7 @@ impl fmt::Debug for Account {
             .field("id", &self.id)
             .field("issuer", &self.issuer)
             .field("account", &self.account)
+            .field("settings", &self.settings)
             .finish_non_exhaustive()
     }
 }
@@ -34,12 +37,14 @@ impl fmt::Debug for Account {
 /// A code as a screen shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Code {
-    /// Six digits with a space in the middle (`123 456`), easier to read and type.
+    /// The digits in two groups (`123 456`, `1234 5678`), easier to read and type.
     pub display: String,
-    /// The six digits alone (what gets copied).
+    /// The digits alone (what gets copied).
     pub digits: String,
-    /// Seconds until the next code (1–30).
+    /// Seconds until the next code (1 to the period).
     pub seconds_left: u64,
+    /// Seconds each code lasts (30 or 60).
+    pub period: u64,
 }
 
 impl Account {
@@ -57,13 +62,32 @@ impl Account {
     /// The code at `unix_time`.
     #[must_use]
     pub fn code_at(&self, unix_time: u64) -> Code {
-        let digits = format!("{:06}", totp::code_at(&self.secret, unix_time / totp::STEP));
+        let CodeSettings { algorithm, digits, period } = self.settings;
+        let period = u64::from(period);
+        let code = totp(&self.secret, algorithm, unix_time / period, u32::from(digits));
+        let digits = format!("{code:0width$}", width = usize::from(digits));
+        let half = digits.len() / 2;
         Code {
-            display: format!("{} {}", &digits[..3], &digits[3..]),
+            display: format!("{} {}", &digits[..half], &digits[half..]),
             digits,
-            seconds_left: totp::STEP - unix_time % totp::STEP,
+            seconds_left: period - unix_time % period,
+            period,
         }
     }
+}
+
+/// RFC 6238: the code for time step `step` (RFC 4226's dynamic truncation of the HMAC).
+fn totp(secret: &[u8], algorithm: Algorithm, step: u64, digits: u32) -> u32 {
+    let hash = match algorithm {
+        Algorithm::Sha1 => hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY,
+        Algorithm::Sha256 => hmac::HMAC_SHA256,
+        Algorithm::Sha512 => hmac::HMAC_SHA512,
+    };
+    let tag = hmac::sign(&hmac::Key::new(hash, secret), &step.to_be_bytes());
+    let mac = tag.as_ref();
+    let offset = usize::from(mac[mac.len() - 1] & 0x0f);
+    let binary = u32::from_be_bytes([mac[offset] & 0x7f, mac[offset + 1], mac[offset + 2], mac[offset + 3]]);
+    binary % 10u32.pow(digits)
 }
 
 /// The accounts, in the order they were added.
@@ -153,7 +177,13 @@ impl Accounts {
             return Err(AddError::Duplicate);
         }
         self.next_id += 1;
-        self.items.push(Account { id: self.next_id, issuer: a.issuer, account: a.account, secret: a.secret });
+        self.items.push(Account {
+            id: self.next_id,
+            issuer: a.issuer,
+            account: a.account,
+            secret: a.secret,
+            settings: a.settings,
+        });
         Ok(self.next_id)
     }
 
@@ -241,6 +271,7 @@ impl Accounts {
                 issuer,
                 account: format!("user{i}@example.net"),
                 secret: secret.to_vec().into(),
+                settings: CodeSettings::default(),
             });
         }
         list
@@ -266,6 +297,7 @@ mod tests {
                 issuer: "RFC".into(),
                 account: "test".into(),
                 secret: b"12345678901234567890".to_vec().into(),
+                settings: CodeSettings::default(),
             })
             .unwrap();
         let a = &list.items()[0];
@@ -274,6 +306,56 @@ mod tests {
         assert_eq!((c.digits.as_str(), c.display.as_str(), c.seconds_left), ("287082", "287 082", 1));
         assert_eq!(a.code_at(60).seconds_left, 30);
         assert_eq!(a.code_at(1_111_111_109).digits, "081804");
+    }
+
+    #[test]
+    fn every_supported_setting_matches_rfc_6238() {
+        // RFC 6238 appendix B: the seed per hash, 8 digits, 30 s steps.
+        let seed = |n: usize| b"1234567890".iter().copied().cycle().take(n).collect::<Vec<u8>>();
+        let cases = [
+            (
+                Algorithm::Sha1,
+                seed(20),
+                [(59, "94287082"), (1_111_111_109, "07081804"), (20_000_000_000, "65353130")],
+            ),
+            (
+                Algorithm::Sha256,
+                seed(32),
+                [(59, "46119246"), (1_111_111_109, "68084774"), (20_000_000_000, "77737706")],
+            ),
+            (
+                Algorithm::Sha512,
+                seed(64),
+                [(59, "90693936"), (1_111_111_109, "25091201"), (20_000_000_000, "47863826")],
+            ),
+        ];
+        for (algorithm, secret, vectors) in cases {
+            let mut list = Accounts::default();
+            let settings = CodeSettings { algorithm, digits: 8, period: 30 };
+            list.add(OtpAuth {
+                issuer: String::new(),
+                account: "rfc".into(),
+                secret: secret.into(),
+                settings,
+            })
+            .unwrap();
+            for (t, want) in vectors {
+                let c = list.items()[0].code_at(t);
+                assert_eq!(c.digits, want, "{algorithm:?} at {t}");
+                assert_eq!(c.display, format!("{} {}", &want[..4], &want[4..]));
+            }
+        }
+    }
+
+    #[test]
+    fn a_60_second_code_lasts_60_seconds() {
+        let mut list = Accounts::default();
+        list.add_uri("otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&period=60").unwrap();
+        let a = &list.items()[0];
+        assert_eq!((a.code_at(60).seconds_left, a.code_at(60).period), (60, 60));
+        assert_eq!(a.code_at(119).seconds_left, 1);
+        assert_eq!(a.code_at(60).digits, a.code_at(119).digits, "one code for the whole minute");
+        assert_ne!(a.code_at(119).digits, a.code_at(120).digits);
     }
 
     #[test]

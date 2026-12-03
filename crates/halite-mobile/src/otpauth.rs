@@ -1,8 +1,9 @@
 //! `otpauth://` URIs, the format services put in their two-factor QR codes:
 //! `otpauth://totp/Issuer:account?secret=BASE32&issuer=Issuer&algorithm=SHA1&digits=6&period=30`.
 //!
-//! The prototype supports what nearly every service issues (TOTP, SHA-1, 6 digits,
-//! 30 seconds) and names anything else it refuses.
+//! Supported: TOTP with SHA-1, SHA-256 or SHA-512, 6 or 8 digits, every 30 or 60 seconds
+//! (what nearly every service issues, and what the Enter-a-setup-key form offers). Anything
+//! else is refused, saying what it is in plain words.
 
 use std::fmt;
 
@@ -11,6 +12,43 @@ use zeroize::Zeroizing;
 
 /// Shortest secret accepted, in bytes (80 bits; some services still issue these).
 pub const MIN_SECRET_BYTES: usize = 10;
+
+/// The hash a code is made with.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Algorithm {
+    /// SHA-1, what nearly every service uses.
+    #[default]
+    Sha1,
+    /// SHA-256.
+    Sha256,
+    /// SHA-512.
+    Sha512,
+}
+
+/// How an account's codes are made: the hash, how many digits, how often they change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CodeSettings {
+    /// The hash.
+    pub algorithm: Algorithm,
+    /// Digits per code: 6 or 8.
+    pub digits: u8,
+    /// Seconds per code: 30 or 60.
+    pub period: u8,
+}
+
+impl Default for CodeSettings {
+    fn default() -> Self {
+        Self { algorithm: Algorithm::Sha1, digits: 6, period: 30 }
+    }
+}
+
+impl CodeSettings {
+    /// Whether these are settings Halite makes codes for.
+    #[must_use]
+    pub fn is_supported(self) -> bool {
+        matches!(self.digits, 6 | 8) && matches!(self.period, 30 | 60)
+    }
+}
 
 /// An account read from an `otpauth://` URI.
 #[derive(Clone, PartialEq, Eq)]
@@ -21,6 +59,8 @@ pub struct OtpAuth {
     pub account: String,
     /// The shared secret (wiped from memory when dropped).
     pub secret: Zeroizing<Vec<u8>>,
+    /// How its codes are made.
+    pub settings: CodeSettings,
 }
 
 impl fmt::Debug for OtpAuth {
@@ -29,6 +69,7 @@ impl fmt::Debug for OtpAuth {
             .field("issuer", &self.issuer)
             .field("account", &self.account)
             .field("secret", &"<redacted>")
+            .field("settings", &self.settings)
             .finish()
     }
 }
@@ -40,7 +81,7 @@ pub enum ParseError {
     NotOtpAuth,
     /// HOTP (counter-based) codes.
     Hotp,
-    /// A parameter value the prototype doesn't support yet (name, value).
+    /// A parameter value Halite doesn't support (name, value).
     Unsupported(&'static str, String),
     /// The secret is missing, isn't base32, or is too short.
     BadSecret,
@@ -61,7 +102,7 @@ impl fmt::Display for ParseError {
             Self::Unsupported(name, value) => {
                 let number = (1..=3).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit());
                 let upper = value.to_ascii_uppercase();
-                let sha = upper.strip_prefix("SHA").filter(|n| matches!(*n, "256" | "512" | "224" | "384"));
+                let sha = upper.strip_prefix("SHA").filter(|n| matches!(*n, "224" | "384"));
                 match (*name, number, sha) {
                     ("Digits", true, _) => {
                         write!(f, "This account uses {value}-digit codes, which Halite Vault can't make yet.")
@@ -134,18 +175,31 @@ pub fn parse(uri: &str) -> Result<OtpAuth, ParseError> {
         Some((i, a)) => (i.trim().to_owned(), a.trim().to_owned()),
         None => (String::new(), label.trim().to_owned()),
     };
-    let (mut secret, mut issuer) = (None, None);
+    let (mut secret, mut issuer, mut settings) = (None, None, CodeSettings::default());
     for pair in query.split('&').filter(|p| !p.is_empty()) {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
         let value = percent_decode(value)?;
         match key.to_ascii_lowercase().as_str() {
             "secret" => secret = Some(value),
             "issuer" => issuer = Some(value.trim().to_owned()),
-            "algorithm" if !value.eq_ignore_ascii_case("SHA1") => {
-                return Err(ParseError::Unsupported("Algorithm", value));
+            "algorithm" => {
+                settings.algorithm = match value.to_ascii_uppercase().as_str() {
+                    "SHA1" => Algorithm::Sha1,
+                    "SHA256" => Algorithm::Sha256,
+                    "SHA512" => Algorithm::Sha512,
+                    _ => return Err(ParseError::Unsupported("Algorithm", value)),
+                };
             }
-            "digits" if value != "6" => return Err(ParseError::Unsupported("Digits", value)),
-            "period" if value != "30" => return Err(ParseError::Unsupported("Period", value)),
+            "digits" => match value.as_str() {
+                "6" => settings.digits = 6,
+                "8" => settings.digits = 8,
+                _ => return Err(ParseError::Unsupported("Digits", value)),
+            },
+            "period" => match value.as_str() {
+                "30" => settings.period = 30,
+                "60" => settings.period = 60,
+                _ => return Err(ParseError::Unsupported("Period", value)),
+            },
             _ => {}
         }
     }
@@ -158,7 +212,7 @@ pub fn parse(uri: &str) -> Result<OtpAuth, ParseError> {
     }
     // The issuer parameter wins over the label prefix (Key URI Format).
     let issuer = issuer.filter(|i| !i.is_empty()).unwrap_or(label_issuer);
-    Ok(OtpAuth { issuer, account, secret: Zeroizing::new(secret) })
+    Ok(OtpAuth { issuer, account, secret: Zeroizing::new(secret), settings })
 }
 
 #[cfg(test)]
@@ -189,20 +243,32 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_code_settings() {
+        let s = |q: &str| parse(&format!("otpauth://totp/x?secret={SECRET}{q}")).unwrap().settings;
+        assert_eq!(s(""), CodeSettings::default());
+        assert_eq!(s("&algorithm=SHA1&digits=6&period=30"), CodeSettings::default());
+        assert_eq!(
+            s("&algorithm=sha256&digits=8&period=60"),
+            CodeSettings { algorithm: Algorithm::Sha256, digits: 8, period: 60 }
+        );
+        assert_eq!(s("&algorithm=SHA512").algorithm, Algorithm::Sha512);
+    }
+
+    #[test]
     fn refuses_what_it_cannot_use() {
         assert_eq!(parse("https://example.net"), Err(ParseError::NotOtpAuth));
         assert_eq!(parse(&format!("otpauth://hotp/x?secret={SECRET}&counter=1")), Err(ParseError::Hotp));
         assert_eq!(
-            parse(&format!("otpauth://totp/x?secret={SECRET}&algorithm=SHA256")),
-            Err(ParseError::Unsupported("Algorithm", "SHA256".into()))
+            parse(&format!("otpauth://totp/x?secret={SECRET}&algorithm=MD5")),
+            Err(ParseError::Unsupported("Algorithm", "MD5".into()))
         );
         assert_eq!(
-            parse(&format!("otpauth://totp/x?secret={SECRET}&digits=8")),
-            Err(ParseError::Unsupported("Digits", "8".into()))
+            parse(&format!("otpauth://totp/x?secret={SECRET}&digits=7")),
+            Err(ParseError::Unsupported("Digits", "7".into()))
         );
         assert_eq!(
-            parse(&format!("otpauth://totp/x?secret={SECRET}&period=60")),
-            Err(ParseError::Unsupported("Period", "60".into()))
+            parse(&format!("otpauth://totp/x?secret={SECRET}&period=15")),
+            Err(ParseError::Unsupported("Period", "15".into()))
         );
         assert_eq!(parse("otpauth://totp/x?secret=NOT*BASE32"), Err(ParseError::BadSecret));
         assert_eq!(parse("otpauth://totp/x?secret=JBSWY3DP"), Err(ParseError::BadSecret), "too short");
@@ -217,14 +283,14 @@ mod tests {
     #[test]
     fn unsupported_settings_are_said_in_plain_words() {
         let say = |q: &str| parse(&format!("otpauth://totp/x?secret={SECRET}&{q}")).unwrap_err().to_string();
-        assert_eq!(say("digits=8"), "This account uses 8-digit codes, which Halite Vault can't make yet.");
+        assert_eq!(say("digits=7"), "This account uses 7-digit codes, which Halite Vault can't make yet.");
         assert_eq!(
-            say("period=60"),
-            "This account uses codes that change every 60 seconds, which Halite Vault can't make yet."
+            say("period=15"),
+            "This account uses codes that change every 15 seconds, which Halite Vault can't make yet."
         );
         assert_eq!(
-            say("algorithm=sha512"),
-            "This account uses the SHA-512 algorithm, which Halite Vault can't make codes with yet."
+            say("algorithm=sha384"),
+            "This account uses the SHA-384 algorithm, which Halite Vault can't make codes with yet."
         );
         assert_eq!(say("algorithm=MD5"), "This account uses code settings Halite Vault can't make yet.");
         assert_eq!(
