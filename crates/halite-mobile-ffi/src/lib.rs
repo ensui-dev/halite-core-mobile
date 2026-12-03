@@ -128,6 +128,15 @@ pub struct CodeInfo {
     pub seconds_left: u32,
 }
 
+/// What restoring from Settings did: "Added 2 accounts. 1 was already here."
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct MergeResult {
+    /// Accounts added.
+    pub added: u32,
+    /// Accounts already in the vault (the same setup key), not added again.
+    pub already_here: u32,
+}
+
 /// Whether a backup is due.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum BackupNeed {
@@ -383,6 +392,21 @@ impl Vault {
         self.with(|v| v.remove(id))
     }
 
+    /// Restoring from Settings (DM13): adds the backup's accounts that aren't here yet. A
+    /// duplicate is the same setup key, whatever its names.
+    ///
+    /// # Errors
+    /// [`CoreError::Backup`] if this backup was already used, [`CoreError::Locked`], or
+    /// saving failed (then nothing changed).
+    pub fn merge_backup(&self, backup: Arc<BackupContents>) -> Result<MergeResult, CoreError> {
+        let accounts = lock(&backup.accounts)
+            .take()
+            .ok_or_else(|| CoreError::Backup { message: "This backup was already restored.".into() })?;
+        let merged = self.with(|v| v.merge(&accounts))?;
+        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        Ok(MergeResult { added: count(merged.added), already_here: count(merged.skipped) })
+    }
+
     /// Whether a backup is due.
     ///
     /// # Errors
@@ -490,6 +514,27 @@ mod tests {
             other.create_restored(new_data_key().unwrap(), b"w3".to_vec(), contents).is_err(),
             "used once"
         );
+    }
+
+    #[test]
+    fn restoring_from_settings_merges_skipping_duplicates() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(&dir);
+        let v = s.create(new_data_key().unwrap(), b"w".to_vec()).unwrap();
+        v.add_link(LINK.as_bytes().to_vec()).unwrap();
+        v.add_link(b"otpauth://totp/Forge:ops?secret=KRSXG5CTMVRXEZLU".to_vec()).unwrap();
+        let file = v.backup(PASS.as_bytes().to_vec()).unwrap();
+        v.backup_done().unwrap();
+
+        // Another phone with GitHub renamed: the same setup key, so it's already here.
+        let other = VaultStore::new(dir.path().join("other").to_string_lossy().into_owned());
+        let w = other.create(new_data_key().unwrap(), b"w2".to_vec()).unwrap();
+        w.add_link(b"otpauth://totp/GitHub%20Work:me?secret=JBSWY3DPEHPK3PXP".to_vec()).unwrap();
+        let contents = open_backup(file, PASS.as_bytes().to_vec()).unwrap();
+        assert_eq!(w.merge_backup(contents.clone()).unwrap(), MergeResult { added: 1, already_here: 1 });
+        let titles: Vec<_> = w.accounts(String::new()).unwrap().into_iter().map(|a| a.title).collect();
+        assert_eq!(titles, ["GitHub Work", "Forge"]);
+        assert!(matches!(w.merge_backup(contents), Err(CoreError::Backup { .. })), "used once");
     }
 
     #[test]

@@ -73,6 +73,15 @@ pub struct Accounts {
     next_id: u64,
 }
 
+/// What merging a backup did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Merged {
+    /// Accounts added.
+    pub added: usize,
+    /// Accounts already here (the same setup key), so not added.
+    pub skipped: usize,
+}
+
 /// Why an account couldn't be added.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AddError {
@@ -190,6 +199,24 @@ impl Accounts {
             .collect()
     }
 
+    /// Adds the accounts of `other` (a backup) that aren't here yet (DM13). A duplicate is an
+    /// account with the same secret (setup key), whatever its names, so a renamed account
+    /// isn't added twice. Added accounts get new ids. Returns how many were added and how
+    /// many were already here.
+    pub fn merge(&mut self, other: &Accounts) -> Merged {
+        let mut merged = Merged::default();
+        for a in &other.items {
+            if self.items.iter().any(|x| *x.secret == *a.secret) {
+                merged.skipped += 1;
+                continue;
+            }
+            self.next_id += 1;
+            self.items.push(Account { id: self.next_id, ..a.clone() });
+            merged.added += 1;
+        }
+        merged
+    }
+
     /// Removes an account; whether it was there.
     pub fn remove(&mut self, id: u64) -> bool {
         let before = self.items.len();
@@ -288,5 +315,23 @@ mod tests {
         assert_eq!(list.matching("FORGE").iter().map(|x| x.id).collect::<Vec<_>>(), vec![b]);
         assert_eq!(list.matching("@acme").len(), 1, "searches the account name too");
         assert_eq!(list.matching("nothing").len(), 0);
+    }
+
+    #[test]
+    fn merging_skips_accounts_with_the_same_setup_key() {
+        let mut here = Accounts::default();
+        here.add_uri("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP").unwrap();
+        let mut backup = Accounts::default();
+        // The same key under another name: still a duplicate.
+        backup.add_uri("otpauth://totp/GitHub%20Work:me?secret=JBSWY3DPEHPK3PXP").unwrap();
+        backup.add_uri("otpauth://totp/Forge:ops?secret=KRSXG5CTMVRXEZLU").unwrap();
+        backup.add_uri("otpauth://totp/Bank:me?secret=MFRGGZDFMZTWQ2LK").unwrap();
+
+        assert_eq!(here.merge(&backup), Merged { added: 2, skipped: 1 });
+        let titles: Vec<_> = here.items().iter().map(Account::title).collect();
+        assert_eq!(titles, ["GitHub", "Forge", "Bank"], "the renamed duplicate keeps this phone's name");
+        let ids: Vec<_> = here.items().iter().map(|a| a.id).collect();
+        assert_eq!(ids, [1, 2, 3], "new ids, no clash with the backup's");
+        assert_eq!(here.merge(&backup), Merged { added: 0, skipped: 3 }, "merging twice adds nothing");
     }
 }

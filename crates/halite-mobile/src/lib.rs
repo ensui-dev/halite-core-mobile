@@ -8,7 +8,7 @@ pub mod qr;
 pub mod session;
 pub mod vault;
 
-pub use accounts::{Account, Accounts, AddError, Code, EditError, unix_now};
+pub use accounts::{Account, Accounts, AddError, Code, EditError, Merged, unix_now};
 pub use backup::BackupError;
 pub use otpauth::{OtpAuth, ParseError};
 pub use session::{BackupNeed, OpenVault, SessionError};

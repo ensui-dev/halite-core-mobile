@@ -57,8 +57,25 @@ impl fmt::Display for ParseError {
             Self::Hotp => f.write_str(
                 "Counter-based (HOTP) codes aren't supported; ask the service for a time-based (TOTP) code.",
             ),
+            // Plain sentences (D11 rule 4: no raw parameters); the value only when it's tidy.
             Self::Unsupported(name, value) => {
-                write!(f, "{name} {value} isn't supported yet (only SHA1, 6 digits, 30 seconds).")
+                let number = (1..=3).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit());
+                let upper = value.to_ascii_uppercase();
+                let sha = upper.strip_prefix("SHA").filter(|n| matches!(*n, "256" | "512" | "224" | "384"));
+                match (*name, number, sha) {
+                    ("Digits", true, _) => {
+                        write!(f, "This account uses {value}-digit codes, which Halite Vault can't make yet.")
+                    }
+                    ("Period", true, _) => write!(
+                        f,
+                        "This account uses codes that change every {value} seconds, which Halite Vault can't make yet."
+                    ),
+                    ("Algorithm", _, Some(bits)) => write!(
+                        f,
+                        "This account uses the SHA-{bits} algorithm, which Halite Vault can't make codes with yet."
+                    ),
+                    _ => f.write_str("This account uses code settings Halite Vault can't make yet."),
+                }
             }
             Self::BadSecret => f.write_str("The secret key is missing or invalid."),
             Self::Malformed => f.write_str("The setup code is malformed."),
@@ -195,5 +212,24 @@ mod tests {
         assert_eq!(parse(&format!("otpauth://totp/Issuer:?secret={SECRET}")), Err(ParseError::Malformed));
         assert_eq!(parse("otpauth://totp/é?secret=ÿ"), Err(ParseError::BadSecret), "non-ASCII doesn't panic");
         assert_eq!(parse("otpauth:/"), Err(ParseError::NotOtpAuth));
+    }
+
+    #[test]
+    fn unsupported_settings_are_said_in_plain_words() {
+        let say = |q: &str| parse(&format!("otpauth://totp/x?secret={SECRET}&{q}")).unwrap_err().to_string();
+        assert_eq!(say("digits=8"), "This account uses 8-digit codes, which Halite Vault can't make yet.");
+        assert_eq!(
+            say("period=60"),
+            "This account uses codes that change every 60 seconds, which Halite Vault can't make yet."
+        );
+        assert_eq!(
+            say("algorithm=sha512"),
+            "This account uses the SHA-512 algorithm, which Halite Vault can't make codes with yet."
+        );
+        assert_eq!(say("algorithm=MD5"), "This account uses code settings Halite Vault can't make yet.");
+        assert_eq!(
+            say("digits=%3Cscript%3E"),
+            "This account uses code settings Halite Vault can't make yet."
+        );
     }
 }

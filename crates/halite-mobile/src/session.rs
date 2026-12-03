@@ -8,7 +8,7 @@
 
 use std::fmt;
 
-use crate::accounts::{Accounts, AddError, EditError};
+use crate::accounts::{Accounts, AddError, EditError, Merged};
 use crate::backup::{self, BackupError};
 use crate::vault::{self, DataKey, Store, VaultError};
 
@@ -169,6 +169,19 @@ impl OpenVault {
     /// The account is gone, or saving failed (then nothing changed).
     pub fn remove(&mut self, id: u64) -> Result<(), SessionError> {
         self.change(|a| if a.remove(id) { Ok(()) } else { Err(SessionError::Edit(EditError::Gone)) })
+    }
+
+    /// Adds a backup's accounts that aren't here yet (restoring from Settings, DM13).
+    /// Nothing is written when there's nothing new.
+    ///
+    /// # Errors
+    /// Saving failed (then nothing changed).
+    pub fn merge(&mut self, backup: &Accounts) -> Result<Merged, SessionError> {
+        let mut probe = self.accounts.clone();
+        if probe.merge(backup).added == 0 {
+            return Ok(Merged { added: 0, skipped: backup.items().len() });
+        }
+        self.change(|a| Ok(a.merge(backup)))
     }
 
     /// Whether a backup is due.
