@@ -250,15 +250,16 @@ impl VaultStore {
         wrapped_key: Vec<u8>,
         backup: Arc<BackupContents>,
     ) -> Result<Arc<Vault>, CoreError> {
-        let accounts = lock(&backup.accounts)
-            .take()
-            .ok_or_else(|| CoreError::Backup { message: "This backup was already restored.".into() })?;
+        // Used up only once the vault is written, so a failure can be retried.
+        let mut held = lock(&backup.accounts);
+        let accounts = held.as_ref().ok_or_else(already_restored)?.clone();
         let v = OpenVault::create_restored(
             self.store.clone(),
             self::data_key(data_key)?,
             &wrapped_key,
             accounts,
         )?;
+        held.take();
         Ok(Arc::new(Vault { inner: Mutex::new(Some(v)) }))
     }
 
@@ -399,10 +400,11 @@ impl Vault {
     /// [`CoreError::Backup`] if this backup was already used, [`CoreError::Locked`], or
     /// saving failed (then nothing changed).
     pub fn merge_backup(&self, backup: Arc<BackupContents>) -> Result<MergeResult, CoreError> {
-        let accounts = lock(&backup.accounts)
-            .take()
-            .ok_or_else(|| CoreError::Backup { message: "This backup was already restored.".into() })?;
-        let merged = self.with(|v| v.merge(&accounts))?;
+        // Used up only once merged, so a locked vault or a failed save can be retried.
+        let mut held = lock(&backup.accounts);
+        let accounts = held.as_ref().ok_or_else(already_restored)?;
+        let merged = self.with(|v| v.merge(accounts))?;
+        held.take();
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
         Ok(MergeResult { added: count(merged.added), already_here: count(merged.skipped) })
     }
@@ -452,6 +454,10 @@ impl Vault {
     pub fn is_locked(&self) -> bool {
         lock(&self.inner).is_none()
     }
+}
+
+fn already_restored() -> CoreError {
+    CoreError::Backup { message: "This backup was already restored.".into() }
 }
 
 #[cfg(test)]
@@ -535,6 +541,25 @@ mod tests {
         let titles: Vec<_> = w.accounts(String::new()).unwrap().into_iter().map(|a| a.title).collect();
         assert_eq!(titles, ["GitHub Work", "Forge"]);
         assert!(matches!(w.merge_backup(contents), Err(CoreError::Backup { .. })), "used once");
+    }
+
+    #[test]
+    fn a_merge_that_fails_leaves_the_backup_for_a_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(&dir);
+        let key = new_data_key().unwrap();
+        let v = s.create(key.clone(), b"w".to_vec()).unwrap();
+        v.add_link(LINK.as_bytes().to_vec()).unwrap();
+        let contents =
+            open_backup(v.backup(PASS.as_bytes().to_vec()).unwrap(), PASS.as_bytes().to_vec()).unwrap();
+
+        let other = VaultStore::new(dir.path().join("other").to_string_lossy().into_owned());
+        let other_key = new_data_key().unwrap();
+        let w = other.create(other_key.clone(), b"w2".to_vec()).unwrap();
+        w.lock();
+        assert!(matches!(w.merge_backup(contents.clone()), Err(CoreError::Locked { .. })));
+        let w = other.open(other_key).unwrap();
+        assert_eq!(w.merge_backup(contents).unwrap(), MergeResult { added: 1, already_here: 0 });
     }
 
     #[test]
