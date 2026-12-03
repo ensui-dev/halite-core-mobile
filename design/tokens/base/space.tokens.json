@@ -1,0 +1,135 @@
+{
+  "$description": "Space (D16).",
+  "space": {
+    "$type": "dimension",
+    "$description": "4 px base (D16).",
+    "scale": {
+      "0": {
+        "$value": {
+          "value": 0,
+          "unit": "px"
+        }
+      },
+      "0-5": {
+        "$value": {
+          "value": 2,
+          "unit": "px"
+        }
+      },
+      "1": {
+        "$value": {
+          "value": 4,
+          "unit": "px"
+        }
+      },
+      "2": {
+        "$value": {
+          "value": 8,
+          "unit": "px"
+        }
+      },
+      "3": {
+        "$value": {
+          "value": 12,
+          "unit": "px"
+        }
+      },
+      "4": {
+        "$value": {
+          "value": 16,
+          "unit": "px"
+        }
+      },
+      "5": {
+        "$value": {
+          "value": 20,
+          "unit": "px"
+        }
+      },
+      "6": {
+        "$value": {
+          "value": 24,
+          "unit": "px"
+        }
+      },
+      "8": {
+        "$value": {
+          "value": 32,
+          "unit": "px"
+        }
+      },
+      "10": {
+        "$value": {
+          "value": 40,
+          "unit": "px"
+        }
+      },
+      "12": {
+        "$value": {
+          "value": 48,
+          "unit": "px"
+        }
+      },
+      "16": {
+        "$value": {
+          "value": 64,
+          "unit": "px"
+        }
+      },
+      "20": {
+        "$value": {
+          "value": 80,
+          "unit": "px"
+        }
+      }
+    },
+    "inline": {
+      "$value": "{space.scale.2}",
+      "$description": "Between an icon and its label; between chips."
+    },
+    "stack": {
+      "$root": {
+        "$value": "{space.scale.3}",
+        "$description": "Between fields in a form."
+      },
+      "tight": {
+        "$value": "{space.scale.1}",
+        "$description": "Title and detail lines in a row."
+      }
+    },
+    "section": {
+      "$value": "{space.scale.8}",
+      "$description": "Between page sections."
+    },
+    "inset": {
+      "control": {
+        "block": {
+          "$value": "{space.scale.2}"
+        },
+        "inline": {
+          "$value": "{space.scale.3}"
+        }
+      },
+      "panel": {
+        "compact": {
+          "$value": "{space.scale.4}"
+        },
+        "roomy": {
+          "$value": "{space.scale.6}"
+        }
+      }
+    },
+    "gutter": {
+      "compact": {
+        "$value": "{space.scale.4}"
+      },
+      "medium": {
+        "$value": "{space.scale.6}"
+      },
+      "expanded": {
+        "$value": "{space.scale.8}"
+      },
+      "$description": "Page edge and grid gutter on web and Android; iOS uses the system layout margins."
+    }
+  }
+}

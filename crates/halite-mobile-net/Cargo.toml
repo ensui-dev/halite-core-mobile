@@ -1,0 +1,27 @@
+[package]
+name = "halite-mobile-net"
+description = "The Halite mobile suite's network side: HTTPS, signing in through Halite ID (OpenID Connect with PKCE), tokens."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# An in-memory Halite ID for tests and the desktop stand-in.
+fake = []
+
+[dependencies]
+ureq.workspace = true
+ring.workspace = true
+zeroize = { workspace = true, features = ["serde"] }
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+
+[dev-dependencies]
+halite-mobile-net = { path = ".", features = ["fake"] }
+
+[lints]
+workspace = true

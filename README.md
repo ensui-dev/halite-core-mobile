@@ -1,30 +1,30 @@
-# Halite app
+# Halite mobile core
 
-The Halite suite on your phone (Android and iOS), written fully in Rust: an authenticator
-for two-factor codes, a dashboard for the suite's apps, and a management tool, designed for
-phones first.
+The shared core of the Halite mobile apps: the Rust code every app uses (the encrypted
+vault, accounts and codes, `otpauth://` import, backups, QR decoding, signing in through
+Halite ID, the suite's APIs and signed requests), exported to Kotlin and Swift with UniFFI.
+The apps themselves are native (Jetpack Compose, SwiftUI), one repository each, and get
+this core as a package (an AAR from GitHub Packages, an XCFramework release asset).
 
-**Status: M1 (encrypted authenticator with biometrics), in progress.** UI stack: Slint,
-chosen after Phase 0 (`prototypes/RESULTS.md`). Slint is pinned to its open Android
-accessibility series (AccessKit) until a release ships it.
+**Status: N0 (the core API), in progress.** Decisions D49 to D58 in the suite docs.
 
 | Path | What |
 |---|---|
-| `crates/halite-app-core` | Platform-independent core: accounts, `otpauth://` import, codes (TOTP from `halite-auth`). |
-| `crates/halite-app` | The app: Slint UI, desktop runner, Android entry point. |
-| `android/` | The Android shell: Gradle project (NativeActivity loading `libhalite_app.so`), `build.sh`. |
-| `prototypes/` | Phase 0: Slint, Dioxus and Tauri prototypes, measurement scripts, results. |
+| `crates/halite-mobile` | The core: vault and its files, unlocked-vault session, accounts and codes, otpauth, backups, QR. |
+| `crates/halite-mobile-net` | Sign-in through Halite ID (OIDC with PKCE), the CI/CD API, device-key request signing; an in-memory fake suite for tests. |
+| `crates/halite-mobile-ffi` | The UniFFI exports and the binding generator (`uniffi-bindgen`). |
+| `android/` | Gradle project for the AARs `halite-core-android` (bindings + `libhalite_mobile_ffi.so`) and `halite-ui-android` (the suite's Compose theme), with their tests. |
+| `design/tokens/` | A copy of the approved design tokens (`SOURCE` names the design commit); `scripts/gen-ui-tokens.py` generates the theme's colours from them. |
+| `scripts/` | `build-android.sh` (the .so files, the bindings, the AAR). |
+| `fuzz/` | Fuzz targets for the vault, backup, otpauth and QR parsers. |
+| `legacy/` | The frozen Slint app and the phase-0 prototypes: reference only, not built. |
 
 ```sh
 cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo deny check advisories bans licenses sources
-cargo run -p halite-app            # desktop window
-android/build.sh                   # release APK (arm64), signed with the test key
+scripts/build-android.sh test      # .so files, Kotlin bindings, Kotlin tests, debug AAR
 ```
 
 Android builds need the SDK and NDK r30 (`ANDROID_HOME`, default `~/Android/Sdk`), a JDK,
-`rustup target add aarch64-linux-android` and `cargo install cargo-ndk`.
-
-Milestones: M1 encrypted TOTP vault with biometrics; M2 sign-in through Halite ID and the
-suite dashboard; M3 push notifications (APNs/FCM).
+`rustup target add aarch64-linux-android x86_64-linux-android` and `cargo install cargo-ndk`.

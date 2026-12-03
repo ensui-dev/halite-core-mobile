@@ -1,0 +1,8 @@
+# Names in the generated bindings.
+[bindings.kotlin]
+package_name = "dev.ensui.halite.core"
+cdylib_name = "halite_mobile_ffi"
+
+[bindings.swift]
+module_name = "HaliteCore"
+ffi_module_name = "HaliteCoreFFI"

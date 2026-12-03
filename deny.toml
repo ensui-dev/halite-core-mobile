@@ -14,24 +14,21 @@ version = 2
 allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib", "CC0-1.0", "BSL-1.0"]
 confidence-threshold = 0.9
 
-# Slint is used under its Royalty-free 2.0 licence (the app shows the AboutSlint widget,
-# as that licence requires), never under GPL-3.0: allow exactly that, for Slint's own crates.
 exceptions = [
-    { name = "slint", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
-    { name = "slint-build", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
-    { name = "slint-macros", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
-    { name = "i-slint-backend-android-activity", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
-    { name = "i-slint-backend-selector", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
-    { name = "i-slint-backend-winit", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
-    { name = "i-slint-common", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
-    { name = "i-slint-compiler", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
-    { name = "i-slint-core", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
-    { name = "i-slint-core-macros", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
-    { name = "i-slint-renderer-femtovg", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
-    { name = "i-slint-renderer-skia", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
     # Mozilla's root certificates (the trust list HTTPS checks against), a permissive
     # licence for data. Only for this crate.
     { name = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+    # UniFFI (Mozilla), which generates the Kotlin and Swift bindings: MPL-2.0, file-level
+    # copyleft. Used unmodified from crates.io, so nothing to publish. Only these crates.
+    { name = "uniffi", allow = ["MPL-2.0"] },
+    { name = "uniffi_bindgen", allow = ["MPL-2.0"] },
+    { name = "uniffi_core", allow = ["MPL-2.0"] },
+    { name = "uniffi_internal_macros", allow = ["MPL-2.0"] },
+    { name = "uniffi_macros", allow = ["MPL-2.0"] },
+    { name = "uniffi_meta", allow = ["MPL-2.0"] },
+    { name = "uniffi_parse_rs", allow = ["MPL-2.0"] },
+    { name = "uniffi_pipeline", allow = ["MPL-2.0"] },
+    { name = "uniffi_udl", allow = ["MPL-2.0"] },
 ]
 
 [bans]

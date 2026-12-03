@@ -1,0 +1,85 @@
+{
+  "$description": "Shape (D17).",
+  "radius": {
+    "$type": "dimension",
+    "$description": "Radii with meaning (D17); M3 Shapes in $extensions.",
+    "none": {
+      "$value": {
+        "value": 0,
+        "unit": "px"
+      },
+      "$extensions": {
+        "dev.ensui.halite": {
+          "m3Shape": "none"
+        }
+      }
+    },
+    "inner": {
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      },
+      "$extensions": {
+        "dev.ensui.halite": {
+          "m3Shape": "extraSmall"
+        }
+      }
+    },
+    "control": {
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      },
+      "$extensions": {
+        "dev.ensui.halite": {
+          "m3Shape": "small"
+        }
+      },
+      "$description": "Inputs, chips, menus; web buttons. Phone buttons keep the platform pill/capsule."
+    },
+    "container": {
+      "$value": {
+        "value": 12,
+        "unit": "px"
+      },
+      "$extensions": {
+        "dev.ensui.halite": {
+          "m3Shape": "medium"
+        }
+      }
+    },
+    "dialog": {
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      },
+      "$extensions": {
+        "dev.ensui.halite": {
+          "m3Shape": "large"
+        }
+      }
+    },
+    "sheet": {
+      "$value": {
+        "value": 28,
+        "unit": "px"
+      },
+      "$extensions": {
+        "dev.ensui.halite": {
+          "m3Shape": "extraLarge"
+        }
+      }
+    },
+    "full": {
+      "$value": {
+        "value": 9999,
+        "unit": "px"
+      },
+      "$extensions": {
+        "dev.ensui.halite": {
+          "m3Shape": "full"
+        }
+      }
+    }
+  }
+}

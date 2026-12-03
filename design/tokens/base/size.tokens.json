@@ -1,0 +1,151 @@
+{
+  "$description": "Sizes, targets, icons, layout (D16, D19).",
+  "size": {
+    "$type": "dimension",
+    "control": {
+      "compact": {
+        "$value": {
+          "value": 32,
+          "unit": "px"
+        },
+        "$description": "Web controls in tables and toolbars (a minimum)."
+      },
+      "default": {
+        "$value": {
+          "value": 40,
+          "unit": "px"
+        },
+        "$description": "Web controls in forms and dialogs (a minimum)."
+      }
+    },
+    "target": {
+      "web": {
+        "$value": {
+          "value": 24,
+          "unit": "px"
+        },
+        "$description": "WCAG 2.2 2.5.8."
+      },
+      "android": {
+        "$value": {
+          "value": 48,
+          "unit": "px"
+        }
+      },
+      "ios": {
+        "$value": {
+          "value": 44,
+          "unit": "px"
+        }
+      }
+    },
+    "row": {
+      "android-one-line": {
+        "$value": {
+          "value": 56,
+          "unit": "px"
+        }
+      },
+      "android-two-line": {
+        "$value": {
+          "value": 72,
+          "unit": "px"
+        }
+      },
+      "ios": {
+        "$value": {
+          "value": 44,
+          "unit": "px"
+        }
+      },
+      "$description": "Minimum heights, never fixed."
+    },
+    "icon": {
+      "inline": {
+        "$value": {
+          "value": 16,
+          "unit": "px"
+        },
+        "$extensions": {
+          "dev.ensui.halite": {
+            "scalesWithText": true
+          }
+        }
+      },
+      "default": {
+        "$value": {
+          "value": 20,
+          "unit": "px"
+        }
+      },
+      "nav": {
+        "$value": {
+          "value": 24,
+          "unit": "px"
+        }
+      },
+      "empty": {
+        "$value": {
+          "value": 32,
+          "unit": "px"
+        }
+      },
+      "$description": "Phosphor icons (D19); inline icons scale with text."
+    },
+    "focus": {
+      "width": {
+        "$value": {
+          "value": 2,
+          "unit": "px"
+        }
+      },
+      "offset": {
+        "$value": {
+          "value": 2,
+          "unit": "px"
+        }
+      }
+    },
+    "layout": {
+      "nav": {
+        "$value": {
+          "value": 208,
+          "unit": "px"
+        }
+      },
+      "bar": {
+        "$value": {
+          "value": 52,
+          "unit": "px"
+        }
+      },
+      "content-max": {
+        "$value": {
+          "value": 1200,
+          "unit": "px"
+        }
+      },
+      "breakpoint": {
+        "medium": {
+          "$value": {
+            "value": 600,
+            "unit": "px"
+          }
+        },
+        "expanded": {
+          "$value": {
+            "value": 840,
+            "unit": "px"
+          }
+        },
+        "large": {
+          "$value": {
+            "value": 1200,
+            "unit": "px"
+          }
+        },
+        "$description": "Material 3 window classes, on web too (D16)."
+      }
+    }
+  }
+}

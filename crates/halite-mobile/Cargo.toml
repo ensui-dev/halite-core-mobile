@@ -1,0 +1,24 @@
+[package]
+name = "halite-mobile"
+description = "The Halite mobile suite's core: the encrypted vault, accounts and codes, otpauth import, backups, QR decoding."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+halite-auth.workspace = true
+ring.workspace = true
+argon2.workspace = true
+zeroize.workspace = true
+rqrr.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+# Draws QR codes for the scanner's tests.
+qrcode.workspace = true
+
+[lints]
+workspace = true

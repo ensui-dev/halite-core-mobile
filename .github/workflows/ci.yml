@@ -36,8 +36,6 @@ jobs:
           if [ -n "$TOKEN" ]; then
             git config --global url."https://x-access-token:${TOKEN}@github.com/ensui-dev/halite-common".insteadOf "https://github.com/ensui-dev/halite-common"
           fi
-      - name: Slint's desktop build dependencies
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig-dev libxkbcommon-dev
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: 1.100.1
@@ -48,7 +46,7 @@ jobs:
       - run: cargo test --workspace --locked
 
   android:
-    name: Android (clippy, APK)
+    name: Android library (clippy, Kotlin tests, AAR)
     runs-on: ubuntu-24.04
     env:
       NDK_VERSION: 30.0.16248370
@@ -64,18 +62,14 @@ jobs:
             git config --global url."https://x-access-token:${TOKEN}@github.com/ensui-dev/halite-common".insteadOf "https://github.com/ensui-dev/halite-common"
           fi
       - name: Android SDK pieces (NDK r30, platform 36)
-        # The runner image ships the SDK and its command-line tools; Slint's prebuilt Skia
-        # needs NDK r30.
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "platforms;android-36" "build-tools;37.0.0" > /dev/null
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "platforms;android-36" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
-          echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-36/android.jar" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: 1.100.1
           components: clippy
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,x86_64-linux-android
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install cargo-ndk
         run: cargo install --locked cargo-ndk --version 4.1.2
@@ -83,15 +77,44 @@ jobs:
         run: |
           TC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export CC_aarch64_linux_android="$TC/aarch64-linux-android30-clang" AR_aarch64_linux_android="$TC/llvm-ar"
-          cargo clippy -p halite-app -p halite-app-platform -p halite-app-net --lib --target aarch64-linux-android --locked -- -D warnings
-      - name: Build the APK (unsigned)
-        run: android/build.sh release
-      - name: Keep the APK
+          cargo clippy -p halite-mobile -p halite-mobile-net -p halite-mobile-ffi --lib --target aarch64-linux-android --locked -- -D warnings
+      - name: The Compose theme matches the design tokens
+        run: |
+          python3 scripts/gen-ui-tokens.py
+          git diff --exit-code -- android/halite-ui-android/src/main/kotlin
+      - name: Kotlin bindings, the theme, their tests and the AARs
+        run: scripts/build-android.sh --release test
+      - name: Keep the AAR
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: halite-release-unsigned
-          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          name: halite-core-android
+          path: android/halite-core-android/build/outputs/aar/halite-core-android-release.aar
           retention-days: 7
+
+  apple:
+    name: Apple (XCFramework, Swift tests)
+    # macOS minutes are billed far higher on a private repository: only on main (and by
+    # hand). Release tags build on macOS in release.yml. (Owner's decision, 2026-12-01.)
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Allow fetching halite-common
+        env:
+          TOKEN: ${{ secrets.HALITE_COMMON_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            git config --global url."https://x-access-token:${TOKEN}@github.com/ensui-dev/halite-common".insteadOf "https://github.com/ensui-dev/halite-common"
+          fi
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.100.1
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: XCFramework, Swift bindings and their tests
+        run: scripts/build-apple.sh test
 
   deny:
     name: licences, advisories, sources
@@ -117,7 +140,7 @@ jobs:
       - run: cargo deny --locked check advisories bans licenses sources
 
   fuzz:
-    name: fuzz parsers (vault, backup, otpauth)
+    name: fuzz parsers (vault, backup, otpauth, QR)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -1,0 +1,359 @@
+{
+  "$description": "Type (D15). On phones each type role resolves to the platform style in $extensions; fontSize, lineHeight and fontFamily are web values (px, built as rem).",
+  "font": {
+    "$type": "fontFamily",
+    "sans": {
+      "$value": [
+        "Atkinson Hyperlegible Next",
+        "system-ui",
+        "sans-serif"
+      ]
+    },
+    "mono": {
+      "$value": [
+        "Atkinson Hyperlegible Mono",
+        "ui-monospace",
+        "monospace"
+      ]
+    },
+    "$extensions": {
+      "dev.ensui.halite": {
+        "platforms": [
+          "web"
+        ],
+        "note": "Phones use the system fonts (D15)."
+      }
+    }
+  },
+  "type": {
+    "$type": "typography",
+    "title": {
+      "display": {
+        "$value": {
+          "fontFamily": "{font.sans}",
+          "fontSize": {
+            "value": 32,
+            "unit": "px"
+          },
+          "fontWeight": 700,
+          "lineHeight": 1.25,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        "$description": "32/40 on the web; phones map to the system text style.",
+        "$extensions": {
+          "dev.ensui.halite": {
+            "m3": "headlineMedium",
+            "android": {
+              "family": "default",
+              "weight": 400
+            },
+            "ios": {
+              "design": "default",
+              "style": "largeTitle"
+            }
+          }
+        }
+      },
+      "page": {
+        "$value": {
+          "fontFamily": "{font.sans}",
+          "fontSize": {
+            "value": 28,
+            "unit": "px"
+          },
+          "fontWeight": 700,
+          "lineHeight": 1.2857,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        "$description": "28/36 on the web; phones map to the system text style.",
+        "$extensions": {
+          "dev.ensui.halite": {
+            "m3": "headlineSmall",
+            "android": {
+              "family": "default",
+              "weight": 400
+            },
+            "ios": {
+              "design": "default",
+              "style": "title2"
+            }
+          }
+        }
+      },
+      "section": {
+        "$value": {
+          "fontFamily": "{font.sans}",
+          "fontSize": {
+            "value": 18,
+            "unit": "px"
+          },
+          "fontWeight": 650,
+          "lineHeight": 1.4444,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        "$description": "18/26 on the web; phones map to the system text style.",
+        "$extensions": {
+          "dev.ensui.halite": {
+            "m3": "titleLarge",
+            "android": {
+              "family": "default",
+              "weight": 400
+            },
+            "ios": {
+              "design": "default",
+              "style": "title3"
+            }
+          }
+        }
+      },
+      "group": {
+        "$value": {
+          "fontFamily": "{font.sans}",
+          "fontSize": {
+            "value": 14,
+            "unit": "px"
+          },
+          "fontWeight": 650,
+          "lineHeight": 1.4286,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        "$description": "14/20 on the web; phones map to the system text style.",
+        "$extensions": {
+          "dev.ensui.halite": {
+            "m3": "titleSmall",
+            "android": {
+              "family": "default",
+              "weight": 500
+            },
+            "ios": {
+              "design": "default",
+              "style": "subheadline",
+              "weight": "semibold"
+            }
+          }
+        }
+      },
+      "row": {
+        "$value": {
+          "fontFamily": "{font.sans}",
+          "fontSize": {
+            "value": 16,
+            "unit": "px"
+          },
+          "fontWeight": 600,
+          "lineHeight": 1.5,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        "$description": "16/24 on the web; phones map to the system text style.",
+        "$extensions": {
+          "dev.ensui.halite": {
+            "m3": "titleMedium",
+            "android": {
+              "family": "default",
+              "weight": 500
+            },
+            "ios": {
+              "design": "default",
+              "style": "body",
+              "weight": "semibold"
+            }
+          }
+        }
+      }
+    },
+    "body": {
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": {
+          "value": 16,
+          "unit": "px"
+        },
+        "fontWeight": 400,
+        "lineHeight": 1.5,
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        }
+      },
+      "$description": "16/24 on the web; phones map to the system text style.",
+      "$extensions": {
+        "dev.ensui.halite": {
+          "m3": "bodyLarge",
+          "android": {
+            "family": "default",
+            "weight": 400
+          },
+          "ios": {
+            "design": "default",
+            "style": "body"
+          }
+        }
+      }
+    },
+    "detail": {
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": {
+          "value": 14,
+          "unit": "px"
+        },
+        "fontWeight": 400,
+        "lineHeight": 1.4286,
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        }
+      },
+      "$description": "14/20 on the web; phones map to the system text style.",
+      "$extensions": {
+        "dev.ensui.halite": {
+          "m3": "bodyMedium",
+          "android": {
+            "family": "default",
+            "weight": 400
+          },
+          "ios": {
+            "design": "default",
+            "style": "subheadline"
+          }
+        }
+      }
+    },
+    "label": {
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": {
+          "value": 14,
+          "unit": "px"
+        },
+        "fontWeight": 650,
+        "lineHeight": 1.4286,
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        }
+      },
+      "$description": "14/20 on the web; phones map to the system text style.",
+      "$extensions": {
+        "dev.ensui.halite": {
+          "m3": "labelLarge",
+          "android": {
+            "family": "default",
+            "weight": 500
+          },
+          "ios": {
+            "design": "default",
+            "style": "body",
+            "note": "system button style"
+          }
+        }
+      }
+    },
+    "caption": {
+      "$value": {
+        "fontFamily": "{font.sans}",
+        "fontSize": {
+          "value": 12,
+          "unit": "px"
+        },
+        "fontWeight": 400,
+        "lineHeight": 1.3333,
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        }
+      },
+      "$description": "12/16 on the web; phones map to the system text style.",
+      "$extensions": {
+        "dev.ensui.halite": {
+          "m3": "bodySmall",
+          "android": {
+            "family": "default",
+            "weight": 400
+          },
+          "ios": {
+            "design": "default",
+            "style": "footnote"
+          }
+        }
+      }
+    },
+    "mono": {
+      "$value": {
+        "fontFamily": "{font.mono}",
+        "fontSize": {
+          "value": 14,
+          "unit": "px"
+        },
+        "fontWeight": 400,
+        "lineHeight": 1.4286,
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        }
+      },
+      "$description": "14/20 on the web; phones map to the system text style.",
+      "$extensions": {
+        "dev.ensui.halite": {
+          "m3": "bodyMedium",
+          "android": {
+            "family": "monospace",
+            "weight": 400
+          },
+          "ios": {
+            "style": "subheadline",
+            "design": "monospaced"
+          },
+          "numeric": "tabular"
+        }
+      }
+    },
+    "code": {
+      "display": {
+        "$value": {
+          "fontFamily": "{font.mono}",
+          "fontSize": {
+            "value": 32,
+            "unit": "px"
+          },
+          "fontWeight": 500,
+          "lineHeight": 1.25,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        "$description": "32/40 on the web; phones map to the system text style.",
+        "$extensions": {
+          "dev.ensui.halite": {
+            "m3": "displaySmall",
+            "android": {
+              "family": "monospace",
+              "weight": 400
+            },
+            "ios": {
+              "style": "largeTitle",
+              "design": "monospaced"
+            },
+            "numeric": "tabular"
+          }
+        }
+      }
+    }
+  }
+}
