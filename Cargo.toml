@@ -45,4 +45,7 @@ lto = true
 codegen-units = 1
 strip = true
 opt-level = "s"
-panic = "abort"
+# Unwind, not abort: a panic in a dependency (rqrr on a crafted camera frame) is caught
+# where it's expected (qr::find_otpauth), and UniFFI turns any other into an exception for
+# Kotlin and Swift instead of ending the app.
+panic = "unwind"

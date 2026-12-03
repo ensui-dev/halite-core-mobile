@@ -37,11 +37,19 @@ impl Frame<'_> {
 
 /// The first `otpauth://` link in the frame's QR codes, if any. The link holds the secret,
 /// so it's wiped from memory when dropped.
+///
+/// The camera sees whatever is put in front of it, and rqrr can panic on some frames (its
+/// perspective maths asserts, found by fuzzing): a frame that breaks the decoder is a frame
+/// with no code, never a crash. This needs the unwinding panics of the release profile.
 #[must_use]
 pub fn find_otpauth(frame: &Frame<'_>) -> Option<Zeroizing<String>> {
     if !frame.is_valid() {
         return None;
     }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode(frame))).ok().flatten()
+}
+
+fn decode(frame: &Frame<'_>) -> Option<Zeroizing<String>> {
     let mut image = rqrr::PreparedImage::prepare_from_greyscale(frame.width, frame.height, |x, y| {
         frame.luma[y * frame.row_stride + x]
     });
@@ -130,5 +138,18 @@ mod tests {
         assert!(find_otpauth(&frame(&[], 0, 0, 0)).is_none());
         assert!(find_otpauth(&frame(&white, 1, MAX_SIDE + 1, 1)).is_none());
         assert!(find_otpauth(&frame(&white, 10, 10, usize::MAX)).is_none(), "overflowing sizes");
+    }
+
+    /// A frame the fuzzer found (CI, 2026-12-03) that makes rqrr 0.11 panic in its
+    /// perspective maths (`x <= i32::MAX as f64`). Framed as the `qr_frame` fuzz target frames
+    /// its input: the first byte is the width, the second pads the rows.
+    #[test]
+    fn a_frame_that_breaks_the_decoder_is_no_code() {
+        let data = include_bytes!("../testdata/qr-frame-rqrr-overflow.bin");
+        let (&[w, pad], luma) = data.split_first_chunk::<2>().unwrap();
+        let width = usize::from(w).max(1);
+        let row_stride = width + usize::from(pad % 8);
+        let height = luma.len() / row_stride;
+        assert_eq!(find_otpauth(&frame(luma, width, height, row_stride)), None);
     }
 }
