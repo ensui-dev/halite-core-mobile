@@ -148,12 +148,13 @@ ROLES = [("title.display", 32, 40, 700, "sans", "headlineMedium", ("default", 40
          ("label", 14, 20, 650, "sans", "labelLarge", ("default", 500), {"style": "body", "note": "system button style"}),
          ("caption", 12, 16, 400, "sans", "bodySmall", ("default", 400), {"style": "footnote"}),
          ("mono", 14, 20, 400, "mono", "bodyMedium", ("monospace", 400), {"style": "subheadline", "design": "monospaced"}),
-         ("code.display", 32, 40, 500, "mono", "displaySmall", ("monospace", 400), {"style": "largeTitle", "design": "monospaced"})]
+         ("code.display", 32, 40, 500, "mono", "displaySmall", ("monospace", 400), {"style": "largeTitle", "design": "monospaced"}),
+         ("code.row", 20, 28, 500, "mono", "titleLarge", ("monospace", 400), {"style": "title3", "design": "monospaced", "note": "monospacedDigit"})]
 typo = {"$type": "typography"}
 for role, size_, lh, w, fam, m3, (afam, aw), ios in ROLES:
     ios = {"design": "default", **ios} if "design" not in ios else ios
     ext = {"m3": m3, "android": {"family": afam, "weight": aw}, "ios": ios}
-    if role in ("mono", "code.display"): ext["numeric"] = "tabular"
+    if role in ("mono", "code.display", "code.row"): ext["numeric"] = "tabular"
     put(typo, role, {"$value": {"fontFamily": f"{{font.{fam}}}", "fontSize": dim(size_), "fontWeight": w, "lineHeight": round(lh / size_, 4), "letterSpacing": dim(0)},
                      "$description": f"{size_}/{lh} on the web; phones map to the system text style.", "$extensions": {NS: ext}})
 write("base/type.tokens.json", {"$description": "Type (D15). On phones each type role resolves to the platform style in $extensions; fontSize, lineHeight and fontFamily are web values (px, built as rem).", "font": font, "type": typo})

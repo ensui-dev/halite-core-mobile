@@ -13,12 +13,22 @@ import androidx.compose.ui.platform.LocalContext
 /** The roles Material 3 has no slot for (success, warning, info, focus, the accent, …). */
 val LocalHaliteColors = staticCompositionLocalOf<HaliteColors> { error("No HaliteTheme around this.") }
 
-/** The suite's theme for [app]: light or dark from the system, high contrast from the person's contrast setting. */
+/** Every type role by its token name, the monospace ones (codes, ids) included. */
+val LocalHaliteType = staticCompositionLocalOf<HaliteType> { error("No HaliteTheme around this.") }
+
+private val typography = haliteTypography()
+private val type = haliteType()
+private val shapes = haliteShapes()
+
+/**
+ * The suite's theme for [app]: light or dark from the system, high contrast from the person's
+ * contrast setting; the type scale (system font, D15) and shapes (D17) from the tokens.
+ */
 @Composable
 fun HaliteTheme(app: HaliteApp, content: @Composable () -> Unit) {
     val mode = haliteMode(isSystemInDarkTheme(), highContrast())
-    CompositionLocalProvider(LocalHaliteColors provides haliteColors(app, mode)) {
-        MaterialTheme(colorScheme = haliteColorScheme(app, mode), content = content)
+    CompositionLocalProvider(LocalHaliteColors provides haliteColors(app, mode), LocalHaliteType provides type) {
+        MaterialTheme(colorScheme = haliteColorScheme(app, mode), typography = typography, shapes = shapes, content = content)
     }
 }
 
@@ -42,8 +52,13 @@ private fun highContrast(): Boolean {
     return ui.contrast > 0.75f
 }
 
-/** Halite's extra colour roles, inside a [HaliteTheme]. */
+/** Halite's extra roles, inside a [HaliteTheme]. */
 object Halite {
+    /** Every colour role, those Material 3 has no slot for included. */
     val colors: HaliteColors
         @Composable @ReadOnlyComposable get() = LocalHaliteColors.current
+
+    /** Every type role, the monospace ones included (`Halite.type.codeRow`). */
+    val type: HaliteType
+        @Composable @ReadOnlyComposable get() = LocalHaliteType.current
 }

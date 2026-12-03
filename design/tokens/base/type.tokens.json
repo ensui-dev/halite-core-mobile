@@ -353,6 +353,37 @@
             "numeric": "tabular"
           }
         }
+      },
+      "row": {
+        "$value": {
+          "fontFamily": "{font.mono}",
+          "fontSize": {
+            "value": 20,
+            "unit": "px"
+          },
+          "fontWeight": 500,
+          "lineHeight": 1.4,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        "$description": "20/28 on the web; phones map to the system text style.",
+        "$extensions": {
+          "dev.ensui.halite": {
+            "m3": "titleLarge",
+            "android": {
+              "family": "monospace",
+              "weight": 400
+            },
+            "ios": {
+              "style": "title3",
+              "design": "monospaced",
+              "note": "monospacedDigit"
+            },
+            "numeric": "tabular"
+          }
+        }
       }
     }
   }
