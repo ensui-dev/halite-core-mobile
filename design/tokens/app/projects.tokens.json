@@ -7,7 +7,7 @@
         "$value": "{color.app.projects.accent}",
         "$description": "The app's accent (D1): its mark, current place in navigation, playful moments.",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [
               "secondary",
               "tertiary"
@@ -20,7 +20,7 @@
         "$value": "{color.app.projects.subtle}",
         "$description": "Selected-state tint; never alone (D14 rule 3).",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [
               "secondaryContainer",
               "tertiaryContainer",

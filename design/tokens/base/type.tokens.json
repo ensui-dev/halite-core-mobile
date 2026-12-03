@@ -17,7 +17,7 @@
       ]
     },
     "$extensions": {
-      "dev.ensui.halite": {
+      "sh.halite": {
         "platforms": [
           "web"
         ],
@@ -44,7 +44,7 @@
         },
         "$description": "32/40 on the web; phones map to the system text style.",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": "headlineMedium",
             "android": {
               "family": "default",
@@ -73,7 +73,7 @@
         },
         "$description": "28/36 on the web; phones map to the system text style.",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": "headlineSmall",
             "android": {
               "family": "default",
@@ -102,7 +102,7 @@
         },
         "$description": "18/26 on the web; phones map to the system text style.",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": "titleLarge",
             "android": {
               "family": "default",
@@ -131,7 +131,7 @@
         },
         "$description": "14/20 on the web; phones map to the system text style.",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": "titleSmall",
             "android": {
               "family": "default",
@@ -161,7 +161,7 @@
         },
         "$description": "16/24 on the web; phones map to the system text style.",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": "titleMedium",
             "android": {
               "family": "default",
@@ -192,7 +192,7 @@
       },
       "$description": "16/24 on the web; phones map to the system text style.",
       "$extensions": {
-        "dev.ensui.halite": {
+        "sh.halite": {
           "m3": "bodyLarge",
           "android": {
             "family": "default",
@@ -221,7 +221,7 @@
       },
       "$description": "14/20 on the web; phones map to the system text style.",
       "$extensions": {
-        "dev.ensui.halite": {
+        "sh.halite": {
           "m3": "bodyMedium",
           "android": {
             "family": "default",
@@ -250,7 +250,7 @@
       },
       "$description": "14/20 on the web; phones map to the system text style.",
       "$extensions": {
-        "dev.ensui.halite": {
+        "sh.halite": {
           "m3": "labelLarge",
           "android": {
             "family": "default",
@@ -280,7 +280,7 @@
       },
       "$description": "12/16 on the web; phones map to the system text style.",
       "$extensions": {
-        "dev.ensui.halite": {
+        "sh.halite": {
           "m3": "bodySmall",
           "android": {
             "family": "default",
@@ -309,7 +309,7 @@
       },
       "$description": "14/20 on the web; phones map to the system text style.",
       "$extensions": {
-        "dev.ensui.halite": {
+        "sh.halite": {
           "m3": "bodyMedium",
           "android": {
             "family": "monospace",
@@ -326,12 +326,12 @@
     "code": {
       "display": {
         "$value": {
-          "fontFamily": "{font.mono}",
+          "fontFamily": "{font.sans}",
           "fontSize": {
             "value": 32,
             "unit": "px"
           },
-          "fontWeight": 500,
+          "fontWeight": 600,
           "lineHeight": 1.25,
           "letterSpacing": {
             "value": 0,
@@ -340,15 +340,17 @@
         },
         "$description": "32/40 on the web; phones map to the system text style.",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": "displaySmall",
             "android": {
-              "family": "monospace",
-              "weight": 400
+              "family": "default",
+              "weight": 600
             },
             "ios": {
+              "design": "default",
               "style": "largeTitle",
-              "design": "monospaced"
+              "weight": "semibold",
+              "note": "monospacedDigit"
             },
             "numeric": "tabular"
           }
@@ -356,12 +358,12 @@
       },
       "row": {
         "$value": {
-          "fontFamily": "{font.mono}",
+          "fontFamily": "{font.sans}",
           "fontSize": {
             "value": 20,
             "unit": "px"
           },
-          "fontWeight": 500,
+          "fontWeight": 600,
           "lineHeight": 1.4,
           "letterSpacing": {
             "value": 0,
@@ -370,15 +372,16 @@
         },
         "$description": "20/28 on the web; phones map to the system text style.",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": "titleLarge",
             "android": {
-              "family": "monospace",
-              "weight": 400
+              "family": "default",
+              "weight": 600
             },
             "ios": {
+              "design": "default",
               "style": "title3",
-              "design": "monospaced",
+              "weight": "semibold",
               "note": "monospacedDigit"
             },
             "numeric": "tabular"

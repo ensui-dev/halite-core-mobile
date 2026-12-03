@@ -8,10 +8,10 @@
   --halite-color-action-primary-on: #fcfcfc;
   --halite-color-action-primary-subtle: #ddecf7;
   --halite-color-action-primary-subtle-on: #173142;
-  --halite-color-app-cicd-accent: #007a70;
-  --halite-color-app-cicd-subtle: #d2f3ee;
   --halite-color-app-dash-accent: #a449aa;
   --halite-color-app-dash-subtle: #f8e4f8;
+  --halite-color-app-deploy-accent: #007a70;
+  --halite-color-app-deploy-subtle: #d2f3ee;
   --halite-color-app-desk-accent: #a52051;
   --halite-color-app-desk-subtle: #ffe3e8;
   --halite-color-app-id-accent: #0050a0;

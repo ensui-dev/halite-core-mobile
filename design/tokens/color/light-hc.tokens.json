@@ -15,7 +15,7 @@
         },
         "$description": "Behind everything.",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [
               "background",
               "surface",
@@ -37,7 +37,7 @@
         },
         "$description": "Panels, list sections, rows.",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [
               "surfaceContainerLowest",
               "surfaceContainerLow",
@@ -59,7 +59,7 @@
         },
         "$description": "Grouped areas; Android navigation bar.",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [
               "surfaceContainer"
             ],
@@ -79,7 +79,7 @@
         },
         "$description": "Dialogs, sheets, menus (with border.subtle).",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [
               "surfaceContainerHigh"
             ],
@@ -99,7 +99,7 @@
         },
         "$description": "Text-field fill.",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [
               "surfaceContainerHighest",
               "surfaceVariant"
@@ -120,7 +120,7 @@
         },
         "$description": "Code and output background (web).",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [
               "surfaceDim"
             ],
@@ -140,7 +140,7 @@
         },
         "$description": "Snackbar, transient confirmation.",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [
               "inverseSurface"
             ],
@@ -162,7 +162,7 @@
         },
         "$description": "Body text and titles.",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [
               "onSurface",
               "onBackground",
@@ -189,7 +189,7 @@
         },
         "$description": "Details, captions, the reason something is disabled (>= 4.5:1 on every surface).",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [
               "onSurfaceVariant"
             ],
@@ -209,7 +209,7 @@
         },
         "$description": "Text on surface.inverse.",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [
               "inverseOnSurface"
             ],
@@ -231,7 +231,7 @@
         },
         "$description": "Dividers.",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [
               "outlineVariant"
             ],
@@ -251,7 +251,7 @@
         },
         "$description": "Input and control outlines (>= 3:1).",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [
               "outline"
             ],
@@ -274,7 +274,7 @@
           },
           "$description": "The one primary action per view; switches, progress, links. Shared by every app (D14).",
           "$extensions": {
-            "dev.ensui.halite": {
+            "sh.halite": {
               "m3": [
                 "primary"
               ],
@@ -296,7 +296,7 @@
             "hex": "#133144"
           },
           "$extensions": {
-            "dev.ensui.halite": {
+            "sh.halite": {
               "m3": [],
               "ios": "actionPrimaryHover"
             }
@@ -313,7 +313,7 @@
             "hex": "#fcfcfc"
           },
           "$extensions": {
-            "dev.ensui.halite": {
+            "sh.halite": {
               "m3": [
                 "onPrimary"
               ],
@@ -333,7 +333,7 @@
               "hex": "#ddecf7"
             },
             "$extensions": {
-              "dev.ensui.halite": {
+              "sh.halite": {
                 "m3": [
                   "primaryContainer",
                   "primaryFixed",
@@ -354,7 +354,7 @@
               "hex": "#001d2f"
             },
             "$extensions": {
-              "dev.ensui.halite": {
+              "sh.halite": {
                 "m3": [
                   "onPrimaryContainer",
                   "onPrimaryFixed",
@@ -380,7 +380,7 @@
         },
         "$description": "Destroys or cuts off: delete, revoke, disable, reset, abandon (D14 rule 2).",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [
               "error"
             ],
@@ -399,7 +399,7 @@
           "hex": "#9e1618"
         },
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [],
             "ios": "dangerHover"
           }
@@ -416,7 +416,7 @@
           "hex": "#fcfcfc"
         },
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [
               "onError"
             ],
@@ -436,7 +436,7 @@
             "hex": "#feebe9"
           },
           "$extensions": {
-            "dev.ensui.halite": {
+            "sh.halite": {
               "m3": [
                 "errorContainer"
               ],
@@ -455,7 +455,7 @@
             "hex": "#780007"
           },
           "$extensions": {
-            "dev.ensui.halite": {
+            "sh.halite": {
               "m3": [
                 "onErrorContainer"
               ],
@@ -477,7 +477,7 @@
           "hex": "#005729"
         },
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [],
             "ios": "success"
           }
@@ -495,7 +495,7 @@
             "hex": "#e0f7e5"
           },
           "$extensions": {
-            "dev.ensui.halite": {
+            "sh.halite": {
               "m3": [],
               "ios": "successSubtle"
             }
@@ -512,7 +512,7 @@
             "hex": "#00421d"
           },
           "$extensions": {
-            "dev.ensui.halite": {
+            "sh.halite": {
               "m3": [],
               "ios": "successSubtleOn"
             }
@@ -532,7 +532,7 @@
           "hex": "#744200"
         },
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [],
             "ios": "warning"
           }
@@ -550,7 +550,7 @@
             "hex": "#fff2d9"
           },
           "$extensions": {
-            "dev.ensui.halite": {
+            "sh.halite": {
               "m3": [],
               "ios": "warningSubtle"
             }
@@ -567,7 +567,7 @@
             "hex": "#5b3106"
           },
           "$extensions": {
-            "dev.ensui.halite": {
+            "sh.halite": {
               "m3": [],
               "ios": "warningSubtleOn"
             }
@@ -587,7 +587,7 @@
           "hex": "#1b3237"
         },
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [],
             "ios": "info"
           }
@@ -605,7 +605,7 @@
             "hex": "#ebeff0"
           },
           "$extensions": {
-            "dev.ensui.halite": {
+            "sh.halite": {
               "m3": [],
               "ios": "infoSubtle"
             }
@@ -622,7 +622,7 @@
             "hex": "#223134"
           },
           "$extensions": {
-            "dev.ensui.halite": {
+            "sh.halite": {
               "m3": [],
               "ios": "infoSubtleOn"
             }
@@ -643,7 +643,7 @@
         },
         "$description": "Behind modal dialogs and sheets, at 55 % opacity.",
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [
               "scrim"
             ],
@@ -664,7 +664,7 @@
           "hex": "#fcfcfc"
         },
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "m3": [
               "onSecondary",
               "onTertiary"
@@ -699,7 +699,7 @@
           }
         }
       },
-      "cicd": {
+      "deploy": {
         "accent": {
           "$value": {
             "colorSpace": "srgb",
@@ -821,7 +821,7 @@
       }
     },
     "$extensions": {
-      "dev.ensui.halite": {
+      "sh.halite": {
         "appearance": "light",
         "contrast": "high"
       }

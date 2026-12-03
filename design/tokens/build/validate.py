@@ -72,7 +72,7 @@ for th, app in itertools.product(themes, apps):
         except (KeyError, ValueError) as e: errors.append(f"{where} {name}: unresolved alias {e}"); continue
         if t: check_type(f"{where} {name}", t, rv)
     count = len(tokens)
-    if True:  # CSS for every combination (tokens/build/css/<theme>-<app>.css); sample-light-cicd.css kept
+    if True:  # CSS for every combination (tokens/build/css/<theme>-<app>.css); sample-light-deploy.css kept
         css = [":root {"]
         for name, (t, v) in sorted(tokens.items()):
             rv = deref(tokens, v); var = "--halite-" + name.replace(".$root", "").replace(".", "-")
@@ -83,8 +83,8 @@ for th, app in itertools.product(themes, apps):
         css.append("}")
         d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "css"); os.makedirs(d, exist_ok=True)
         open(os.path.join(d, f"{th}-{app}.css"), "w").write("\n".join(css) + "\n")
-        if (th, app) == ("light", "cicd"):
-            open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "sample-light-cicd.css"), "w").write("\n".join(css) + "\n")
+        if (th, app) == ("light", "deploy"):
+            open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "sample-light-deploy.css"), "w").write("\n".join(css) + "\n")
 # every Material 3 ColorScheme slot claimed exactly once (per theme, app included)
 M3_SLOTS = ("primary onPrimary primaryContainer onPrimaryContainer inversePrimary secondary onSecondary secondaryContainer onSecondaryContainer "
             "tertiary onTertiary tertiaryContainer onTertiaryContainer background onBackground surface onSurface surfaceVariant onSurfaceVariant "
@@ -94,7 +94,7 @@ M3_SLOTS = ("primary onPrimary primaryContainer onPrimaryContainer inversePrimar
             "tertiaryFixed tertiaryFixedDim onTertiaryFixed onTertiaryFixedVariant").split()
 def claims(node, out):
     if isinstance(node, dict):
-        ext = node.get("$extensions", {}).get("dev.ensui.halite", {})
+        ext = node.get("$extensions", {}).get("sh.halite", {})
         for k in ("m3", "m3FromOppositeTheme"):
             if isinstance(ext.get(k), list) and "$value" in node: out.extend(ext[k])
         for k, x in node.items():

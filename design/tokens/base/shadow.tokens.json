@@ -33,7 +33,7 @@
       },
       "$description": "Web, light theme only: menus, popovers, dialogs, the command palette, toasts. Owner exception to 'no shadows' (D17).",
       "$extensions": {
-        "dev.ensui.halite": {
+        "sh.halite": {
           "platforms": [
             "web"
           ],

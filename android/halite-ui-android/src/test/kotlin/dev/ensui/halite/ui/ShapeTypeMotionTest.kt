@@ -21,18 +21,23 @@ class ShapeTypeMotionTest {
         assertEquals(FontWeight(500), type.titleRow.fontWeight)
     }
 
-    @Test fun codesAreMonospacedWithTabularDigits() {
-        for (style in listOf(type.mono, type.codeDisplay, type.codeRow)) {
-            assertEquals(FontFamily.Monospace, style.fontFamily)
+    @Test fun codesUseTheDefaultFontSemiboldWithTabularFigures() {
+        // Owner, W-S8-4 item 1 (design DS29): monospace only for output and long copyable strings.
+        for (style in listOf(type.codeDisplay, type.codeRow)) {
+            assertEquals(FontFamily.SansSerif, style.fontFamily)
+            assertEquals(FontWeight(600), style.fontWeight)
             assertEquals("tnum", style.fontFeatureSettings)
         }
+        assertEquals(FontFamily.Monospace, type.mono.fontFamily)
+        assertEquals("tnum", type.mono.fontFeatureSettings)
         assertEquals("a code in a row is titleLarge-sized", m3.titleLarge.fontSize, type.codeRow.fontSize)
         assertEquals(m3.displaySmall.fontSize, type.codeDisplay.fontSize)
     }
 
-    @Test fun theMonospaceRolesDontChangeTheirSlots() {
+    @Test fun theCodeRolesDontChangeTheirSlots() {
         val typography = haliteTypography()
-        assertEquals("titleLarge stays the section title, not the code", FontFamily.SansSerif, typography.titleLarge.fontFamily)
+        assertEquals("titleLarge stays the section title, not the code", FontWeight(400), typography.titleLarge.fontWeight)
+        assertEquals(null, typography.titleLarge.fontFeatureSettings)
         assertEquals(FontFamily.SansSerif, typography.bodyMedium.fontFamily)
         assertTrue(FILLED_TYPE_SLOTS.containsAll(listOf("titleLarge", "bodyMedium", "labelLarge")))
     }

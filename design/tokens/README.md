@@ -10,13 +10,13 @@ contract. Both are committed together, and `validate.py` must pass before any co
 ## What's here
 | Path | What |
 |---|---|
-| `halite.resolver.json` | DTCG 2025.10 resolver. Inputs `theme` (light, dark, light-hc, dark-hc) and `app` (id, cicd, projects, desk, dash, vault); default light / cicd |
+| `halite.resolver.json` | DTCG 2025.10 resolver. Inputs `theme` (light, dark, light-hc, dark-hc) and `app` (id, deploy, projects, desk, dash, vault); default light / deploy |
 | `base/*.tokens.json` | space (D16), size (targets, controls, icons, layout, focus), radius (D17), shadow (the one exception, D17), type (D15), motion (D18) |
 | `color/<theme>.tokens.json` | 43 colour roles per theme (D14), plus every app's accent under `color.app.<app>` |
 | `app/<app>.tokens.json` | aliases `color.accent`, `color.accent.subtle`, `color.accent.focus` to that app's values |
 | `build/generate.py` | writes every token file from `palette.py` (colour, D14) and the foundations. **Edit the generator, not the JSON** |
 | `build/palette.py`, `build/accents.py` | the colour source and the accent distance and colour-vision checks (moved here from `web/proposals/colour/`; this copy is the one to edit) |
-| `build/validate.py` | resolves all 24 theme × app combinations, checks the structure (no token that is also a group; `$root` for group values), names, types and value shapes, and resolves every alias; writes `sample-light-cicd.css` |
+| `build/validate.py` | resolves all 24 theme × app combinations, checks the structure (no token that is also a group; `$root` for group values), names, types and value shapes, and resolves every alias; writes `sample-light-deploy.css` |
 
 Result: 4 themes × 6 apps resolved, 130 tokens each, 0 errors.
 
@@ -29,13 +29,15 @@ Result: 4 themes × 6 apps resolved, 130 tokens each, 0 errors.
 - **Phones ignore web type sizes:** on phones each type role resolves to the platform style in
   `$extensions` (structured: `m3`, `android {family, weight}`, `ios {style, weight, design}`);
   `fontSize`, `lineHeight` and `fontFamily` are web values.
-- **Colour roles carry their platform slots:** `$extensions."dev.ensui.halite".m3` lists the Material 3
+- **`sh.halite` is the `$extensions` namespace only** (D28, reverse-DNS of halite.sh). It isn't an app or
+  package id; the Android package is `dev.ensui.halite.deploy`.
+- **Colour roles carry their platform slots:** `$extensions."sh.halite".m3` lists the Material 3
   `ColorScheme` slots a role fills (`[]` = `HaliteColors` only), `ios` the asset-catalog name, and
   `m3FromOppositeTheme` fills `inversePrimary`. `validate.py` checks that every Material 3 slot is
   claimed exactly once per theme. Theme files say their `appearance` and `contrast`.
 - **Dimensions are px in the tokens.** The web build turns type and space into rem (16 px = 1 rem)
   so text scales with the browser; dp and pt on phones are equal to px.
-- **What DTCG has no type for** goes under `$extensions."dev.ensui.halite"`:
+- **What DTCG has no type for** goes under `$extensions."sh.halite"`:
   - Material 3 shape slots on radii;
   - Material 3 type roles and iOS text styles on type roles;
   - `numeric: tabular`;
@@ -56,7 +58,7 @@ Result: 4 themes × 6 apps resolved, 130 tokens each, 0 errors.
   - typography roles become utility classes;
   - transitions become `--halite-motion-enter-duration` / `-easing`;
   - no inline styles (C.11, hash CSP).
-  - `build/sample-light-cicd.css` shows the variable naming.
+  - `build/sample-light-deploy.css` shows the variable naming.
 - **Android (Compose):**
   - a `ColorScheme` per theme with every Material 3 slot filled (`mobile/tokens-mapping.md`);
   - `HaliteColors` for success, warning, info, focus and accent;
