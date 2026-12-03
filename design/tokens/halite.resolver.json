@@ -2,7 +2,7 @@
   "$schema": "https://www.designtokens.org/schemas/2025.10/resolver.json",
   "name": "Halite",
   "version": "2025.10",
-  "description": "Halite design tokens. Inputs: theme (light, dark, light-hc, dark-hc) and app (id, cicd, projects, desk, dash, vault).",
+  "description": "Halite design tokens. Inputs: theme (light, dark, light-hc, dark-hc) and app (id, deploy, projects, desk, dash, vault).",
   "sets": {
     "base": {
       "sources": [
@@ -62,9 +62,9 @@
             "$ref": "app/id.tokens.json"
           }
         ],
-        "cicd": [
+        "deploy": [
           {
-            "$ref": "app/cicd.tokens.json"
+            "$ref": "app/deploy.tokens.json"
           }
         ],
         "projects": [
@@ -88,7 +88,7 @@
           }
         ]
       },
-      "default": "cicd"
+      "default": "deploy"
     }
   },
   "resolutionOrder": [

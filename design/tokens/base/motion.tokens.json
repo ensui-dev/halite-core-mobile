@@ -94,7 +94,7 @@
           "timingFunction": "{motion.easing.standard}"
         },
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "compose": "fastEffectsSpec()",
             "spring": {
               "dampingRatio": 1.0,
@@ -114,7 +114,7 @@
           "timingFunction": "{motion.easing.standard}"
         },
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "compose": "defaultEffectsSpec()",
             "spring": {
               "dampingRatio": 1.0,
@@ -134,7 +134,7 @@
           "timingFunction": "{motion.easing.decelerate}"
         },
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "compose": "fastSpatialSpec()",
             "spring": {
               "dampingRatio": 0.9,
@@ -154,7 +154,7 @@
           "timingFunction": "{motion.easing.accelerate}"
         },
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "compose": "fastEffectsSpec()",
             "spring": {
               "dampingRatio": 1.0,
@@ -174,7 +174,7 @@
           "timingFunction": "{motion.easing.standard}"
         },
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "compose": "defaultSpatialSpec()",
             "spring": {
               "dampingRatio": 0.9,
@@ -194,7 +194,7 @@
           "timingFunction": "{motion.easing.emphasized}"
         },
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "compose": "MotionScheme.expressive().defaultSpatialSpec()",
             "spring": {
               "dampingRatio": 0.8,

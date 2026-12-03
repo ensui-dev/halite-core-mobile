@@ -34,10 +34,10 @@ class ColorSchemeTest {
 
     @Test fun primaryIsTheActionInkAndTheAccentIsTheApps() {
         val vault = haliteColorScheme(HaliteApp.VAULT, HaliteMode.LIGHT)
-        val cicd = haliteColorScheme(HaliteApp.CICD, HaliteMode.LIGHT)
+        val deploy = haliteColorScheme(HaliteApp.DEPLOY, HaliteMode.LIGHT)
         assertEquals(Color(0xFF173142), vault.primary)
-        assertEquals("one action ink for every app", vault.primary, cicd.primary)
-        assertNotEquals("each app has its own accent", vault.secondary, cicd.secondary)
+        assertEquals("one action ink for every app", vault.primary, deploy.primary)
+        assertNotEquals("each app has its own accent", vault.secondary, deploy.secondary)
         assertEquals(Color(0xFFC4DFF3), haliteColorScheme(HaliteApp.VAULT, HaliteMode.DARK).primary)
     }
 

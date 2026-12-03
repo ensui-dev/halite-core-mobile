@@ -67,7 +67,7 @@
           "unit": "px"
         },
         "$extensions": {
-          "dev.ensui.halite": {
+          "sh.halite": {
             "scalesWithText": true
           }
         }

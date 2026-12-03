@@ -9,7 +9,7 @@
         "unit": "px"
       },
       "$extensions": {
-        "dev.ensui.halite": {
+        "sh.halite": {
           "m3Shape": "none"
         }
       }
@@ -20,7 +20,7 @@
         "unit": "px"
       },
       "$extensions": {
-        "dev.ensui.halite": {
+        "sh.halite": {
           "m3Shape": "extraSmall"
         }
       }
@@ -31,7 +31,7 @@
         "unit": "px"
       },
       "$extensions": {
-        "dev.ensui.halite": {
+        "sh.halite": {
           "m3Shape": "small"
         }
       },
@@ -43,7 +43,7 @@
         "unit": "px"
       },
       "$extensions": {
-        "dev.ensui.halite": {
+        "sh.halite": {
           "m3Shape": "medium"
         }
       }
@@ -54,7 +54,7 @@
         "unit": "px"
       },
       "$extensions": {
-        "dev.ensui.halite": {
+        "sh.halite": {
           "m3Shape": "large"
         }
       }
@@ -65,7 +65,7 @@
         "unit": "px"
       },
       "$extensions": {
-        "dev.ensui.halite": {
+        "sh.halite": {
           "m3Shape": "extraLarge"
         }
       }
@@ -76,7 +76,7 @@
         "unit": "px"
       },
       "$extensions": {
-        "dev.ensui.halite": {
+        "sh.halite": {
           "m3Shape": "full"
         }
       }

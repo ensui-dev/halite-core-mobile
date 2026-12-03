@@ -51,8 +51,8 @@ STATUS = {"danger": 27, "success": 152, "warning": 75}
 # Hues keep >= 22 degrees from status hues; offsets keep them apart under colour-vision deficiency
 # (checked by accents.py: OKLab dE >= 0.10 normally, >= 0.05 under protan, deutan, tritan).
 ACCENT_SETS = {
-    "A": {"id": (300, -0.08), "cicd": (255, 0.04), "projects": (195, -0.04), "desk": (5, -0.08), "dash": (330, 0.04)},
-    "B": {"id": (255, -0.08), "cicd": (185, 0.0), "projects": (125, -0.08), "desk": (5, -0.04), "dash": (325, 0.04)},
+    "A": {"id": (300, -0.08), "deploy": (255, 0.04), "projects": (195, -0.04), "desk": (5, -0.08), "dash": (330, 0.04)},
+    "B": {"id": (255, -0.08), "deploy": (185, 0.0), "projects": (125, -0.08), "desk": (5, -0.04), "dash": (325, 0.04)},
 }
 ACCENT_SET = os.environ.get("HALITE_ACCENTS", "B")   # B recommended (no purple for Halite ID, D7)
 ACCENTS = ACCENT_SETS[ACCENT_SET]

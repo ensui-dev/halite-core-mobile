@@ -10,7 +10,7 @@ ux/web; design/tokens/SOURCE names the commit) and writes:
   android/halite-ui-android/src/main/kotlin/dev/ensui/halite/ui/HaliteShapeTypeMotionTokens.kt
 
 The first has a Material 3 ColorScheme for every app x theme (every slot filled from the role
-that claims it in $extensions."dev.ensui.halite".m3; inversePrimary from m3FromOppositeTheme)
+that claims it in $extensions."sh.halite".m3; inversePrimary from m3FromOppositeTheme)
 and HaliteColors (every role by its iOS name). The second has the type scale (phones use the
 system font, D15: Material 3's sizes with the tokens' Android family, weight and digits), the
 shapes (radius.* by its m3Shape) and the motion springs (motion.transition.*). The resolving logic follows the design
@@ -28,6 +28,8 @@ KT = os.path.join(ROOT, "android", "halite-ui-android", "src", "main", "kotlin",
 OUT = os.path.join(KT, "HaliteColorTokens.kt")
 OUT_STM = os.path.join(KT, "HaliteShapeTypeMotionTokens.kt")
 
+# The tokens' $extensions namespace (design D28: a token namespace only, not a package id).
+NS = "sh.halite"
 THEMES = ["light", "dark", "light-hc", "dark-hc"]
 OPPOSITE = {"light": "dark", "dark": "light", "light-hc": "dark-hc", "dark-hc": "light-hc"}
 APPS = list(R["modifiers"]["app"]["contexts"].keys())
@@ -92,7 +94,7 @@ def colour_roles(app, theme):
     walk(resolve({"theme": theme, "app": app}).get("color", {}), ["color"], flat)
     roles = {}
     for path, node in flat.items():
-        ext = node.get("$extensions", {}).get("dev.ensui.halite", {})
+        ext = node.get("$extensions", {}).get(NS, {})
         if ext.get("ios") is None and ext.get("m3") is None:
             continue  # the per-app primitives (color.app.*), reached through the aliases
         value = deref(flat, node["$value"])
@@ -194,7 +196,7 @@ def main():
 
 
 def ext(node):
-    return node.get("$extensions", {}).get("dev.ensui.halite", {})
+    return node.get("$extensions", {}).get(NS, {})
 
 
 def shape_type_motion():
@@ -231,8 +233,8 @@ def shape_type_motion():
     ]
 
     # Type (D15): each role is its Material 3 slot's size in the system font, with the tokens'
-    # family, weight and digits. Roles in the default family fill their slot; the monospace
-    # roles (codes, ids) share a slot's size and live only in HaliteType.
+    # family, weight and digits. Plain roles fill their slot; the code and monospace roles
+    # share a slot's size and live only in HaliteType.
     lines += ["/** Every type role by its token name (type.title.page is titlePage). */", "@Immutable", "data class HaliteType("]
     lines += [f"    val {role(p)}: TextStyle," for p in types]
     lines += [")", ""]
@@ -249,16 +251,18 @@ def shape_type_motion():
         if e.get("numeric") == "tabular":
             changes.append('fontFeatureSettings = "tnum"')
         slot_of[path] = (e["m3"], changes)
-        if a["family"] == "default":
+        # A role fills its Material slot only when it's the slot's plain text; the code roles
+        # (tabular figures, maybe monospace) borrow a slot's size and live in HaliteType only.
+        if a["family"] == "default" and e.get("numeric") != "tabular":
             if e["m3"] in owner:
                 raise SystemExit(f"{path} and {owner[e['m3']]} both claim {e['m3']}")
             owner[e["m3"]] = path
-    lines += ["/** Material 3's type scale with the tokens' weights (the slots the default-family roles claim). */",
+    lines += ["/** Material 3's type scale with the tokens' weights (the slots the plain roles claim). */",
               "internal fun haliteTypography(): Typography {", "    val m3 = Typography()", "    return m3.copy("]
     for slot, path in sorted(owner.items()):
         lines.append(f"        {slot} = m3.{slot}.copy({', '.join(slot_of[path][1])}),")
     lines += ["    )", "}", ""]
-    lines += ["/** Every role, from Material's base sizes (not the theme's, so a slot's role and a mono role don't mix). */",
+    lines += ["/** Every role, from Material's base sizes (not the theme's, so a slot's role and a code role don't mix). */",
               "internal fun haliteType(): HaliteType {", "    val m3 = Typography()", "    return HaliteType("]
     for path in types:
         slot, changes = slot_of[path]

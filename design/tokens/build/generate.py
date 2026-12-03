@@ -7,7 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, ".."))
 spec = importlib.util.spec_from_file_location("palette", os.path.join(HERE, "palette.py"))
 P = importlib.util.module_from_spec(spec); spec.loader.exec_module(P)
-NS = "dev.ensui.halite"                 # our $extensions namespace (reverse-DNS of ensui.dev, owner D21)
+NS = "sh.halite"                        # our $extensions namespace (reverse-DNS of halite.sh, suite D69)
 
 def color(hx):
     return {"colorSpace": "srgb", "components": [round(int(hx[i:i+2], 16) / 255, 4) for i in (1, 3, 5)], "hex": hx}
@@ -66,7 +66,7 @@ def platform_ext(role, m3):
 
 # ---------------------------------------------------------------- colour: one file per theme ----
 THEMES = {"light": "light", "dark": "dark", "light-hc": "light_hc", "dark-hc": "dark_hc"}
-APPS = ["id", "cicd", "projects", "desk", "dash", "vault"]
+APPS = ["id", "deploy", "projects", "desk", "dash", "vault"]
 VAULT = {"light": (0.42, 0.06), "dark": (0.62, 0.10), "light_hc": (0.36, 0.06), "dark_hc": (0.72, 0.10)}  # slate-teal h210, pending W-S4-2
 for theme, mode in THEMES.items():
     p = P.build(mode)
@@ -148,8 +148,8 @@ ROLES = [("title.display", 32, 40, 700, "sans", "headlineMedium", ("default", 40
          ("label", 14, 20, 650, "sans", "labelLarge", ("default", 500), {"style": "body", "note": "system button style"}),
          ("caption", 12, 16, 400, "sans", "bodySmall", ("default", 400), {"style": "footnote"}),
          ("mono", 14, 20, 400, "mono", "bodyMedium", ("monospace", 400), {"style": "subheadline", "design": "monospaced"}),
-         ("code.display", 32, 40, 500, "mono", "displaySmall", ("monospace", 400), {"style": "largeTitle", "design": "monospaced"}),
-         ("code.row", 20, 28, 500, "mono", "titleLarge", ("monospace", 400), {"style": "title3", "design": "monospaced", "note": "monospacedDigit"})]
+         ("code.display", 32, 40, 600, "sans", "displaySmall", ("default", 600), {"style": "largeTitle", "weight": "semibold", "note": "monospacedDigit"}),
+         ("code.row", 20, 28, 600, "sans", "titleLarge", ("default", 600), {"style": "title3", "weight": "semibold", "note": "monospacedDigit"})]
 typo = {"$type": "typography"}
 for role, size_, lh, w, fam, m3, (afam, aw), ios in ROLES:
     ios = {"design": "default", **ios} if "design" not in ios else ios
@@ -177,11 +177,11 @@ write("base/motion.tokens.json", {"$description": "Motion (D18): only to show wh
 
 # ---------------------------------------------------------------- resolver ------------------------
 resolver = {"$schema": "https://www.designtokens.org/schemas/2025.10/resolver.json", "name": "Halite", "version": "2025.10",
- "description": "Halite design tokens. Inputs: theme (light, dark, light-hc, dark-hc) and app (id, cicd, projects, desk, dash, vault).",
+ "description": "Halite design tokens. Inputs: theme (light, dark, light-hc, dark-hc) and app (id, deploy, projects, desk, dash, vault).",
  "sets": {"base": {"sources": [{"$ref": f"base/{n}.tokens.json"} for n in ("space", "size", "radius", "shadow", "type", "motion")]}},
  "modifiers": {
    "theme": {"description": "Colour theme and contrast (D3, D14).", "contexts": {t: [{"$ref": f"color/{t}.tokens.json"}] for t in THEMES}, "default": "light"},
-   "app": {"description": "Which app's accent fills color.accent (D1).", "contexts": {a: [{"$ref": f"app/{a}.tokens.json"}] for a in APPS}, "default": "cicd"}},
+   "app": {"description": "Which app's accent fills color.accent (D1).", "contexts": {a: [{"$ref": f"app/{a}.tokens.json"}] for a in APPS}, "default": "deploy"}},
  "resolutionOrder": [{"$ref": "#/sets/base"}, {"$ref": "#/modifiers/theme"}, {"$ref": "#/modifiers/app"}]}
 write("halite.resolver.json", resolver)
 print("written to", OUT)
