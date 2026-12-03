@@ -1,6 +1,6 @@
 //! Signing in through Halite ID: OpenID Connect's authorization code flow for an app that
 //! can't keep a secret (RFC 8252), with PKCE (S256), `state` and `nonce`, and a resource
-//! indicator (RFC 8707) so the access token is for Halite CI/CD.
+//! indicator (RFC 8707) so the access token is for Halite Deploy.
 //!
 //! 1. [`Provider::discover`] reads Halite ID's discovery document and signing keys.
 //! 2. [`begin`] makes the sign-in URL to open in the browser, and the [`Pending`] secrets
@@ -38,20 +38,31 @@ pub struct Config {
     pub client_id: String,
     /// Where Halite ID sends the browser back (the App Link).
     pub redirect_uri: String,
-    /// The app the access token is for (Halite CI/CD's URL).
+    /// The app the access token is for (Halite Deploy's URL).
     pub resource: String,
 }
 
+/// The owner's Halite ID.
+pub const SUITE_ISSUER: &str = "https://id.halite.sh";
+
 impl Config {
-    /// The owner's suite.
+    /// A phone app of the owner's suite. Each app has its own client and its own App Link,
+    /// `<issuer>/app/<path>/callback` (Halite ID's `[[android_app]]` path), so a link opens
+    /// only that app; there is no shared default.
     #[must_use]
-    pub fn suite() -> Self {
+    pub fn for_app(client_id: &str, path: &str, resource: &str) -> Self {
         Self {
-            issuer: "https://halite-id.ensui.dev".into(),
-            client_id: "halite-app".into(),
-            redirect_uri: "https://halite-id.ensui.dev/app/callback".into(),
-            resource: "https://halite-cicd.ensui.dev".into(),
+            issuer: SUITE_ISSUER.into(),
+            client_id: client_id.into(),
+            redirect_uri: format!("{SUITE_ISSUER}/app/{path}/callback"),
+            resource: resource.into(),
         }
+    }
+
+    /// Halite Deploy for Android.
+    #[must_use]
+    pub fn deploy_android() -> Self {
+        Self::for_app("halite-deploy-android", "deploy", "https://deploy.halite.sh")
     }
 }
 
@@ -70,8 +81,49 @@ pub enum OidcError {
     Expired,
     /// The ID token doesn't check out.
     BadIdToken(String),
-    /// The sign-in is over (refresh token expired, revoked or reused): sign in again.
-    SignedOut,
+    /// The sign-in is over (refresh token expired, revoked or reused): sign in again. Device
+    /// keys stay registered, so the phone keeps its key after signing in again.
+    SignedOut(SignOutReason),
+}
+
+/// Why Halite ID ended a sign-in, from the `reason` it adds to a refused refresh. Each has
+/// its sentence in the design's security states (pattern 17); [`Self::Unknown`] (no reason,
+/// or one this version doesn't know) gets the generic one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignOutReason {
+    /// The Halite ID password changed.
+    PasswordChanged,
+    /// A new authenticator was paired.
+    AuthenticatorChanged,
+    /// The person signed out everywhere from another device.
+    SignedOutElsewhere,
+    /// An admin reset the account.
+    AccountReset,
+    /// An admin disabled the account (the account-disabled state, not a plain sign-out).
+    AccountDisabled,
+    /// The sign-in reached its time limit.
+    SessionExpired,
+    /// The sign-in was revoked for this app.
+    RevokedByApp,
+    /// No reason given, or one this version doesn't know.
+    Unknown,
+}
+
+impl SignOutReason {
+    /// Reads Halite ID's `reason` field.
+    #[must_use]
+    pub fn parse(reason: Option<&str>) -> Self {
+        match reason {
+            Some("password_changed") => Self::PasswordChanged,
+            Some("authenticator_changed") => Self::AuthenticatorChanged,
+            Some("signed_out_elsewhere") => Self::SignedOutElsewhere,
+            Some("account_reset") => Self::AccountReset,
+            Some("account_disabled") => Self::AccountDisabled,
+            Some("session_expired") => Self::SessionExpired,
+            Some("revoked_by_app") => Self::RevokedByApp,
+            _ => Self::Unknown,
+        }
+    }
 }
 
 impl fmt::Display for OidcError {
@@ -85,7 +137,7 @@ impl fmt::Display for OidcError {
             }
             Self::Expired => f.write_str("The sign-in took too long. Start again."),
             Self::BadIdToken(e) => write!(f, "Halite ID's answer doesn't check out ({e})."),
-            Self::SignedOut => f.write_str("You've been signed out. Sign in again."),
+            Self::SignedOut(_) => f.write_str("You've been signed out. Sign in again."),
         }
     }
 }
@@ -233,7 +285,7 @@ pub struct Session {
     pub access_expires_at: u64,
     /// The refresh token.
     pub refresh_token: Zeroizing<String>,
-    /// This phone's device key, as registered with Halite CI/CD (its id), if it is.
+    /// This phone's device key, as registered with Halite Deploy (its id), if it is.
     #[serde(default)]
     pub device_key_id: Option<String>,
 }
@@ -388,9 +440,12 @@ fn session_from(
     now: u64,
 ) -> Result<Session, OidcError> {
     if !response.ok() {
-        let error = json(response).ok().and_then(|v| v.get("error")?.as_str().map(str::to_owned));
-        return Err(match error.as_deref() {
-            Some("invalid_grant") if previous.is_some() => OidcError::SignedOut,
+        let body = json(response).ok();
+        let field = |k: &str| body.as_ref().and_then(|v| v.get(k)?.as_str());
+        return Err(match field("error") {
+            Some("invalid_grant") if previous.is_some() => {
+                OidcError::SignedOut(SignOutReason::parse(field("reason")))
+            }
             Some(e) => OidcError::Denied(e.to_owned()),
             None => OidcError::Server(format!("token: status {}", response.status)),
         });

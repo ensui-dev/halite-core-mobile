@@ -33,7 +33,7 @@ fn the_sign_in_url_carries_the_challenge_and_the_resource() {
     let pairs = form::parse_pairs(url.split_once('?').unwrap().1).unwrap();
     let field = |n: &str| pairs.iter().find(|(k, _)| k == n).map(|(_, v)| v.as_str());
     assert_eq!(field("code_challenge_method"), Some("S256"));
-    assert_eq!(field("resource"), Some("https://halite-cicd.fake"));
+    assert_eq!(field("resource"), Some("https://halite-deploy.fake"));
     assert_eq!(field("state"), Some(pending.state.as_str()));
     assert!(!url.contains(pending.verifier.as_str()), "the verifier stays in the app");
     let (_, again) = begin(&provider, &config, 0).unwrap();
@@ -109,8 +109,14 @@ fn refreshing_rotates_and_reuse_signs_out() {
     assert!(!second.needs_refresh(id.now()));
 
     // The old refresh token again: someone copied it. Everything from that sign-in ends.
-    assert_eq!(refresh(&id, &provider, &config, &first, id.now()), Err(OidcError::SignedOut));
-    assert_eq!(refresh(&id, &provider, &config, &second, id.now()), Err(OidcError::SignedOut));
+    assert_eq!(
+        refresh(&id, &provider, &config, &first, id.now()),
+        Err(OidcError::SignedOut(SignOutReason::Unknown))
+    );
+    assert_eq!(
+        refresh(&id, &provider, &config, &second, id.now()),
+        Err(OidcError::SignedOut(SignOutReason::Unknown))
+    );
 }
 
 #[test]
@@ -119,11 +125,44 @@ fn revoking_signs_out() {
     let config = fake::config();
     let (provider, session) = signed_in(&id);
     revoke(&id, &provider, &config, &session).unwrap();
-    assert_eq!(refresh(&id, &provider, &config, &session, id.now()), Err(OidcError::SignedOut));
+    assert_eq!(
+        refresh(&id, &provider, &config, &session, id.now()),
+        Err(OidcError::SignedOut(SignOutReason::Unknown))
+    );
 
     let (provider, session) = signed_in(&id);
     id.revoke_everything();
-    assert_eq!(refresh(&id, &provider, &config, &session, id.now()), Err(OidcError::SignedOut));
+    assert_eq!(
+        refresh(&id, &provider, &config, &session, id.now()),
+        Err(OidcError::SignedOut(SignOutReason::Unknown))
+    );
+}
+
+#[test]
+fn a_refused_refresh_says_why() {
+    let config = fake::config();
+    for (sent, reason) in [
+        ("password_changed", SignOutReason::PasswordChanged),
+        ("authenticator_changed", SignOutReason::AuthenticatorChanged),
+        ("signed_out_elsewhere", SignOutReason::SignedOutElsewhere),
+        ("account_reset", SignOutReason::AccountReset),
+        ("account_disabled", SignOutReason::AccountDisabled),
+        ("session_expired", SignOutReason::SessionExpired),
+        ("revoked_by_app", SignOutReason::RevokedByApp),
+        ("something_new", SignOutReason::Unknown),
+    ] {
+        let id = FakeSuite::new();
+        let (provider, session) = signed_in(&id);
+        id.revoke_everything_because(sent);
+        assert_eq!(refresh(&id, &provider, &config, &session, id.now()), Err(OidcError::SignedOut(reason)));
+    }
+}
+
+#[test]
+fn reasons_parse_and_default_to_unknown() {
+    assert_eq!(SignOutReason::parse(Some("password_changed")), SignOutReason::PasswordChanged);
+    assert_eq!(SignOutReason::parse(None), SignOutReason::Unknown);
+    assert_eq!(SignOutReason::parse(Some("")), SignOutReason::Unknown);
 }
 
 #[test]
@@ -134,14 +173,14 @@ fn the_id_token_must_be_for_this_app_and_this_sign_in() {
     let signer = fake::Signer::new("other");
     let foreign = Provider { keys: jose::Keys::from_jwks(&signer.jwks()), ..provider.clone() };
     let now = id.now();
-    let good = serde_json::json!({"iss": fake::ISSUER, "sub": "u", "aud": "halite-app", "exp": now + 60, "iat": now, "nonce": "n"});
+    let good = serde_json::json!({"iss": fake::ISSUER, "sub": "u", "aud": "halite-deploy-android", "exp": now + 60, "iat": now, "nonce": "n"});
     let check = |claims: &Value, nonce| check_id_token(&signer.sign(claims), &foreign, &config, nonce, now);
     assert!(check(&good, Some("n")).is_ok());
     assert!(check(&good, Some("other")).is_err(), "nonce");
     for (field, value) in [
         ("iss", serde_json::json!("https://evil.example")),
         ("aud", serde_json::json!("another-app")),
-        ("aud", serde_json::json!(["halite-app", "another-app"])),
+        ("aud", serde_json::json!(["halite-deploy-android", "another-app"])),
         ("exp", serde_json::json!(now - SKEW - 1)),
         ("iat", serde_json::json!(now + SKEW + 1)),
         ("sub", serde_json::json!("")),
@@ -167,4 +206,16 @@ fn a_session_survives_being_stored() {
     let (_, session) = signed_in(&id);
     assert_eq!(Session::from_bytes(&session.to_bytes()), Some(session));
     assert_eq!(Session::from_bytes(b"{}"), None);
+}
+
+#[test]
+fn each_app_has_its_own_app_link() {
+    let c = Config::deploy_android();
+    assert_eq!(c.client_id, "halite-deploy-android");
+    assert_eq!(c.redirect_uri, "https://id.halite.sh/app/deploy/callback");
+    assert_eq!(c.resource, "https://deploy.halite.sh");
+    assert_eq!(
+        Config::for_app("halite-id-android", "id", "x").redirect_uri,
+        "https://id.halite.sh/app/id/callback"
+    );
 }

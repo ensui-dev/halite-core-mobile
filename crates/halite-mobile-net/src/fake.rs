@@ -2,7 +2,7 @@
 //! sign-in page (as [`FakeSuite::authorize`], what the browser would do), the token
 //! endpoint with PKCE, rotating refresh tokens with reuse detection, and revocation. It
 //! follows the shapes agreed for M2 (resource indicators, ES256 access
-//! tokens with `typ: at+jwt`, a revocation endpoint). Halite CI/CD's `/api/v1`: servers,
+//! tokens with `typ: at+jwt`, a revocation endpoint). Halite Deploy's `/api/v1`: servers,
 //! projects and jobs, checking the Bearer token's signature, audience and expiry, with
 //! `ETag`s and problem documents.
 
@@ -76,9 +76,9 @@ pub const ISSUER: &str = "https://halite-id.fake";
 pub fn config() -> Config {
     Config {
         issuer: ISSUER.into(),
-        client_id: "halite-app".into(),
-        redirect_uri: format!("{ISSUER}/app/callback"),
-        resource: CICD.into(),
+        client_id: "halite-deploy-android".into(),
+        redirect_uri: format!("{ISSUER}/app/deploy/callback"),
+        resource: DEPLOY.into(),
     }
 }
 
@@ -104,14 +104,25 @@ struct State {
     codes: HashMap<String, Code>,
     refresh: HashMap<String, Refresh>,
     revoked: Vec<u64>,
+    /// Why each revoked sign-in ended, when Halite ID says (sent as `reason`).
+    reasons: HashMap<u64, &'static str>,
     families: u64,
     deny_next: bool,
 }
 
-/// The CI/CD's data.
-struct Cicd {
-    /// Registered device keys: id → raw P-256 point.
-    device_keys: HashMap<String, Vec<u8>>,
+/// A registered device key.
+struct FakeKey {
+    /// The raw P-256 point.
+    point: Vec<u8>,
+    name: String,
+    created_at: u64,
+    last_used_at: Option<u64>,
+}
+
+/// Halite Deploy's data.
+struct Deploy {
+    /// Registered device keys by id.
+    device_keys: HashMap<String, FakeKey>,
     /// Unused nonces, with when they expire.
     nonces: HashMap<String, u64>,
     /// Answers already given, by device key and idempotency key, with the request body.
@@ -126,7 +137,7 @@ struct Cicd {
     logs: HashMap<String, String>,
 }
 
-impl Cicd {
+impl Deploy {
     fn sample(now: u64) -> Self {
         Self {
             device_keys: HashMap::new(),
@@ -142,7 +153,7 @@ impl Cicd {
                        "last_deploy": {"job_id": 42, "at": now - 3600, "outcome": "succeeded"}}),
                 json!({"name": "halite-id", "server": "ovh-1", "current_version": "v0.2.0",
                        "last_deploy": {"job_id": 41, "at": now - 86_400, "outcome": "succeeded"}}),
-                json!({"name": "halite-cicd", "server": "ovh-1", "current_version": null, "last_deploy": null}),
+                json!({"name": "halite-deploy", "server": "ovh-1", "current_version": null, "last_deploy": null}),
             ],
             jobs: vec![
                 json!({"id": 43, "project": "halite-id", "kind": "deploy", "version": "v0.3.0", "state": "running",
@@ -179,15 +190,15 @@ impl Cicd {
     }
 }
 
-/// The CI/CD's address in the fake.
-pub const CICD: &str = "https://halite-cicd.fake";
+/// Halite Deploy's address in the fake.
+pub const DEPLOY: &str = "https://halite-deploy.fake";
 
 /// The fake suite.
 pub struct FakeSuite {
     config: Config,
     signer: Signer,
     state: Mutex<State>,
-    cicd: Mutex<Cicd>,
+    deploy: Mutex<Deploy>,
     /// API answers sent with a body (not 304s).
     bodies: AtomicU64,
     /// The API refuses access tokens issued before this (unix seconds).
@@ -195,7 +206,7 @@ pub struct FakeSuite {
     now: AtomicU64,
     /// The person who signs in.
     pub login: String,
-    /// Their roles in CI/CD (in the access token).
+    /// Their roles in Halite Deploy (in the access token).
     roles: Mutex<Vec<String>>,
 }
 
@@ -225,7 +236,7 @@ impl FakeSuite {
             config: config(),
             signer: Signer::new("fake-1"),
             state: Mutex::new(State::default()),
-            cicd: Mutex::new(Cicd::sample(now)),
+            deploy: Mutex::new(Deploy::sample(now)),
             bodies: AtomicU64::new(0),
             not_before: AtomicU64::new(0),
             now: AtomicU64::new(now),
@@ -241,7 +252,7 @@ impl FakeSuite {
         self.not_before.store(self.now(), Ordering::Relaxed);
     }
 
-    /// Sets the person's roles in CI/CD for tokens issued from now on.
+    /// Sets the person's roles in Halite Deploy for tokens issued from now on.
     pub fn set_roles(&self, roles: &[&str]) {
         *self.roles.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
             roles.iter().map(|r| (*r).to_owned()).collect();
@@ -253,7 +264,7 @@ impl FakeSuite {
 
     /// The agent loses contact during a job: it's `lost` (unfinished; an admin may abandon it).
     pub fn lose_job(&self, id: &str) {
-        let mut c = self.cicd.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut c = self.deploy.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         for job in &mut c.jobs {
             if job["id"].to_string().trim_matches('"') == id {
                 job["state"] = json!("lost");
@@ -263,7 +274,12 @@ impl FakeSuite {
 
     /// How many device keys are registered.
     pub fn device_key_count(&self) -> usize {
-        self.cicd.lock().unwrap_or_else(std::sync::PoisonError::into_inner).device_keys.len()
+        self.deploy.lock().unwrap_or_else(std::sync::PoisonError::into_inner).device_keys.len()
+    }
+
+    /// Removes a device key, as the person would on the web account page.
+    pub fn remove_device_key(&self, key_id: &str) {
+        self.deploy.lock().unwrap_or_else(std::sync::PoisonError::into_inner).device_keys.remove(key_id);
     }
 
     /// How many API answers carried a body (polling unchanged lists should add none).
@@ -273,7 +289,7 @@ impl FakeSuite {
 
     /// Marks a server's agent connected or not.
     pub fn set_server_online(&self, name: &str, online: bool) {
-        let mut c = self.cicd.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut c = self.deploy.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         for server in &mut c.servers {
             if server["name"] == name {
                 server["online"] = json!(online);
@@ -283,7 +299,7 @@ impl FakeSuite {
 
     /// POSTs and DELETEs: device keys, nonces and the signed actions.
     #[allow(clippy::too_many_lines)] // One fake server route after another.
-    fn api_write(&self, r: &Request, path: &str, claims: &Value, c: &mut Cicd) -> Response {
+    fn api_write(&self, r: &Request, path: &str, claims: &Value, c: &mut Deploy) -> Response {
         let now = self.now();
         let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
         let body: Value =
@@ -305,7 +321,11 @@ impl FakeSuite {
                     return api_problem(400, "validation", "That isn't a P-256 public key.");
                 }
                 let id = format!("dk_{}", random());
-                c.device_keys.insert(id.clone(), spki[26..].to_vec());
+                let name = body["name"].as_str().unwrap_or_default().to_owned();
+                c.device_keys.insert(
+                    id.clone(),
+                    FakeKey { point: spki[26..].to_vec(), name, created_at: now, last_used_at: None },
+                );
                 return Response::json(201, &json!({"key_id": id}));
             }
             (Method::Delete, ["device-keys", id]) => {
@@ -325,7 +345,7 @@ impl FakeSuite {
         else {
             return api_problem(401, "device_signature_required", "Confirm on your phone.");
         };
-        let Some(point) = c.device_keys.get(&key_id).cloned() else {
+        let Some(point) = c.device_keys.get(&key_id).map(|k| k.point.clone()) else {
             return api_problem(401, "unknown_device_key", "This phone's key isn't registered.");
         };
         if c.nonces.remove(&nonce).is_none_or(|expires| expires < now) {
@@ -348,7 +368,10 @@ impl FakeSuite {
         {
             return api_problem(401, "bad_signature", "The confirmation didn't check out.");
         }
-        // Idempotency keys count per device key (and so per person), as in CI/CD; checked
+        if let Some(k) = c.device_keys.get_mut(&key_id) {
+            k.last_used_at = Some(now);
+        }
+        // Idempotency keys count per device key (and so per person), as in Halite Deploy; checked
         // after the signature, so a retry needs a fresh nonce and signature.
         let Some(idem) = header("idempotency-key") else {
             return api_problem(400, "idempotency_key_required", "An idempotency key is required.");
@@ -435,7 +458,7 @@ impl FakeSuite {
     /// Ends a running job: `state` (e.g. `succeeded`), with `log` appended.
     pub fn finish_job(&self, id: &str, state: &str, log: &str) {
         let now = self.now();
-        let mut c = self.cicd.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut c = self.deploy.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         for job in &mut c.jobs {
             if job["id"].to_string().trim_matches('"') == id {
                 job["state"] = json!(state);
@@ -472,7 +495,7 @@ impl FakeSuite {
         if !valid {
             return problem(401, "invalid_token", "Sign in again.");
         }
-        let mut c = self.cicd.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut c = self.deploy.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if r.method != Method::Get {
             return self.api_write(r, path, claims.as_ref().unwrap_or(&Value::Null), &mut c);
         }
@@ -483,6 +506,20 @@ impl FakeSuite {
             (Method::Get, ["servers"]) => json!(c.servers),
             (Method::Get, ["projects"]) => json!(c.projects),
             (Method::Get, ["jobs"]) => json!({"items": c.jobs, "next": null}),
+            (Method::Get, ["device-keys"]) => {
+                let mut keys: Vec<(&String, &FakeKey)> = c.device_keys.iter().collect();
+                keys.sort_by(|a, b| b.1.created_at.cmp(&a.1.created_at).then_with(|| b.0.cmp(a.0)));
+                json!(keys.iter().map(|(id, k)| json!({
+                    "key_id": id, "name": k.name, "created_at": k.created_at, "last_used_at": k.last_used_at,
+                })).collect::<Vec<_>>())
+            }
+            // Only the key's owner may read it; the fake has one person, so any key is theirs.
+            (Method::Get, ["device-keys", id]) => match c.device_keys.get(*id) {
+                Some(k) => json!({
+                    "key_id": id, "name": k.name, "created_at": k.created_at, "last_used_at": k.last_used_at,
+                }),
+                None => return problem(404, "not_found", "There's no such key."),
+            },
             (Method::Get, ["projects", name]) => {
                 let name = form::parse_pairs(&format!("n={name}"))
                     .and_then(|p| p.into_iter().next())
@@ -544,11 +581,21 @@ impl FakeSuite {
         self.lock().deny_next = true;
     }
 
-    /// Ends every sign-in, as an admin disabling the account would.
+    /// Ends every sign-in without saying why (as Halite ID did before reasons).
     pub fn revoke_everything(&self) {
         let mut s = self.lock();
         let all: Vec<u64> = (1..=s.families).collect();
         s.revoked.extend(all);
+    }
+
+    /// Ends every sign-in for `reason` (`password_changed`, `account_disabled`, …), as a
+    /// password change or an admin would. Device keys stay registered.
+    pub fn revoke_everything_because(&self, reason: &'static str) {
+        let mut s = self.lock();
+        for family in 1..=s.families {
+            s.revoked.push(family);
+            s.reasons.insert(family, reason);
+        }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -672,7 +719,13 @@ impl FakeSuite {
                     return oauth_error(400, "invalid_grant");
                 }
                 if s.revoked.contains(&family) {
-                    return oauth_error(400, "invalid_grant");
+                    return match s.reasons.get(&family) {
+                        Some(reason) => Response::json(
+                            400,
+                            &json!({"error": "invalid_grant", "error_description": "the sign-in ended", "reason": reason}),
+                        ),
+                        None => oauth_error(400, "invalid_grant"),
+                    };
                 }
                 let resource = r.form_field("resource").unwrap_or_default();
                 if resource != self.config.resource {
@@ -701,14 +754,14 @@ impl FakeSuite {
 }
 
 /// The version a rollback of `project` would go to: the one after the live one.
-fn rollback_target(c: &Cicd, project: &str) -> Option<String> {
+fn rollback_target(c: &Deploy, project: &str) -> Option<String> {
     let live = c.projects.iter().find(|p| p["name"] == project)?["current_version"].as_str()?.to_owned();
     let versions = c.versions.get(project)?;
     let at = versions.iter().position(|v| v["version"] == live.as_str())?;
     versions.get(at + 1)?["version"].as_str().map(str::to_owned)
 }
 
-/// A problem document (RFC 9457) as the CI/CD sends it.
+/// A problem document (RFC 9457) as Halite Deploy sends it.
 fn api_problem(status: u16, code: &str, detail: &str) -> Response {
     let mut response = Response::json(
         status,
@@ -770,7 +823,7 @@ pub const P256_SPKI_HEADER: [u8; 26] = [
 
 impl Transport for FakeSuite {
     fn send(&self, r: &Request) -> Result<Response, NetError> {
-        if let Some(path) = r.url.strip_prefix(CICD).and_then(|p| p.strip_prefix("/api/v1")) {
+        if let Some(path) = r.url.strip_prefix(DEPLOY).and_then(|p| p.strip_prefix("/api/v1")) {
             return Ok(self.api(r, path));
         }
         let path = r.url.strip_prefix(ISSUER).ok_or_else(|| NetError::Unreachable("unknown host".into()))?;
