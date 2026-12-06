@@ -50,4 +50,6 @@ fi
 ./gradlew --no-daemon -q ":halite-core-android:assemble${PROFILE^}" ":halite-ui-android:assemble${PROFILE^}"
 AAR="halite-core-android/build/outputs/aar/halite-core-android-$PROFILE.aar"
 unzip -l "$AAR" | grep -q "assets/halite/licences-rust.json" || { echo "the AAR has no licences-rust.json" >&2; exit 1; }
+UI_AAR="halite-ui-android/build/outputs/aar/halite-ui-android-$PROFILE.aar"
+unzip -l "$UI_AAR" | grep -q "assets/halite/licences-icons.json" || { echo "the theme AAR has no licences-icons.json" >&2; exit 1; }
 echo "AAR: android/$LIB/build/outputs/aar/" | sed 's#android/android/#android/#'
