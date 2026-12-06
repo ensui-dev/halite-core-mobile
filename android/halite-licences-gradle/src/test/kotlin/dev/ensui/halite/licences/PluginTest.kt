@@ -72,6 +72,12 @@ class PluginTest {
         assertEquals(TaskOutcome.UP_TO_DATE, second.task(":haliteLicences")!!.outcome)
     }
 
+    @Test fun anAppCantReplaceTheSuitesPolicy() {
+        val dir = project(listOf("com.m:mit:2.0"), "haliteLicences { allow.set(listOf(\"GPL-3.0-only\")) }")
+        val out = runner(dir, "haliteLicences").buildAndFail().output
+        assertTrue(out, out.contains("Unresolved reference") && out.contains("allow"))
+    }
+
     @Test fun aVagueLicenceStopsTheBuildUntilTheAppSetsIt() {
         val failing = project(listOf("com.v:vague:1.0"))
         val out = runner(failing, "haliteLicences").buildAndFail().output

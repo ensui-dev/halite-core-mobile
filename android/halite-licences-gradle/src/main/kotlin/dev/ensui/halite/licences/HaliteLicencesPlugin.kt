@@ -31,13 +31,12 @@ import org.gradle.maven.MavenModule
 import org.gradle.maven.MavenPomArtifact
 
 /**
- * `haliteLicences { … }` in an app's build. Defaults: the suite's licence policy, our own
- * libraries (group `dev.ensui.halite`) left out.
+ * `haliteLicences { … }` in an app's build. The allowed licences are the suite's policy
+ * ([Policy.SUITE_ALLOW], equal to the core's deny.toml) and an app can't replace them: it can
+ * only allow more for one named library, with a reason in its build, as deny.toml does.
+ * Our own libraries (group `dev.ensui.halite`) are left out.
  */
 abstract class HaliteLicencesExtension {
-    /** Allowed licences, as SPDX ids (`Apache-2.0 WITH LLVM-exception` for one with an exception). */
-    abstract val allow: ListProperty<String>
-
     /** Group prefixes of our own libraries: they're the app, not notices (their dependencies still count). */
     abstract val ours: ListProperty<String>
 
@@ -118,7 +117,6 @@ private fun owner(a: ResolvedArtifactResult): String = when (val id = a.id.compo
 class HaliteLicencesPlugin : Plugin<Project> {
     override fun apply(project: Project) {
         val ext = project.extensions.create("haliteLicences", HaliteLicencesExtension::class.java)
-        ext.allow.convention(Policy.SUITE_ALLOW)
         ext.ours.convention(listOf("dev.ensui.halite"))
 
         project.plugins.withId("com.android.application") {
@@ -154,7 +152,7 @@ class HaliteLicencesPlugin : Plugin<Project> {
         t.group = "build"
         t.description = "Writes the open-source notices for the libraries on the $kind runtime classpath."
         t.kind.set(kind)
-        t.allow.set(ext.allow)
+        t.allow.set(Policy.SUITE_ALLOW)
         t.exceptions.set(ext.exceptions)
         t.licences.set(ext.licences)
         val ours = ext.ours
