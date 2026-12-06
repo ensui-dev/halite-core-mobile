@@ -41,6 +41,13 @@ class ColorSchemeTest {
         assertEquals(Color(0xFFC4DFF3), haliteColorScheme(HaliteApp.VAULT, HaliteMode.DARK).primary)
     }
 
+    @Test fun fleetUsesDeploysTeal() {
+        // D33: a recorded exception to D1's accent per app.
+        for (mode in HaliteMode.entries) {
+            assertEquals("$mode", haliteColors(HaliteApp.DEPLOY, mode).accent, haliteColors(HaliteApp.FLEET, mode).accent)
+        }
+    }
+
     @Test fun modes() {
         assertEquals(HaliteMode.DARK_HC, haliteMode(dark = true, highContrast = true))
         assertEquals(HaliteMode.LIGHT, haliteMode(dark = false, highContrast = false))

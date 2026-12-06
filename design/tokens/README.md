@@ -75,6 +75,6 @@ Result: 4 themes × 6 apps resolved, 130 tokens each, 0 errors.
   a DTCG adopter (not verified). Until a tool resolves 2025.10 resolvers, the engineering sessions
   can resolve with the logic in `build/validate.py` and feed the flat result to a generator.
 
-## Pending
-- Halite Vault's accent is the proposed slate-teal (W-S4-2, waiting for the owner); only
-  `generate.py`'s `VAULT` line changes if the owner picks otherwise.
+## Vault's accent
+- Halite Vault's accent is slate-teal h210, chosen by the owner (W-S4-2 a, D34); the light-mode
+  colour-vision shortfall is a recorded exception.

@@ -14,6 +14,8 @@
   --halite-color-app-deploy-subtle: #d2f3ee;
   --halite-color-app-desk-accent: #a52051;
   --halite-color-app-desk-subtle: #ffe3e8;
+  --halite-color-app-fleet-accent: #007a70;
+  --halite-color-app-fleet-subtle: #d2f3ee;
   --halite-color-app-id-accent: #0050a0;
   --halite-color-app-id-subtle: #dfedff;
   --halite-color-app-projects-accent: #445c00;
@@ -51,6 +53,7 @@
   --halite-motion-duration-enter: 200ms;
   --halite-motion-duration-exit: 150ms;
   --halite-motion-duration-feedback: 100ms;
+  --halite-motion-duration-highlight: 2000ms;
   --halite-motion-duration-layout: 250ms;
   --halite-motion-duration-reduced: 100ms;
   --halite-motion-duration-state: 200ms;
