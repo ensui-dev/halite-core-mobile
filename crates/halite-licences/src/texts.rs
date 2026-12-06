@@ -48,7 +48,9 @@ const HAS_COPYRIGHT_LINE: &[&str] = &["MIT", "BSD-2-Clause", "BSD-3-Clause", "IS
 const BUNDLED_DIRS: &[&str] = &["third_party", "third-party", "thirdparty", "vendor", "vendored", "deps"];
 
 /// Extensions of files that are code, even when named like a licence (`license.rs`).
-const CODE: &[&str] = &["rs", "toml", "json", "c", "h", "cc", "cpp", "py", "sh", "js", "ts", "yml", "yaml", "html", "xml", "lock"];
+const CODE: &[&str] = &[
+    "rs", "toml", "json", "c", "h", "cc", "cpp", "py", "sh", "js", "ts", "yml", "yaml", "html", "xml", "lock",
+];
 
 fn is_licence_name(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
@@ -113,17 +115,34 @@ pub fn recognise(text: &str) -> Vec<&'static str> {
     if has("permission is hereby granted, free of charge, to any person obtaining a copy") {
         out.push("MIT");
     }
-    if has("apache license") && has("version 2.0") && (has("terms and conditions for use, reproduction, and distribution") || has("licensed under the apache license")) {
+    if has("apache license")
+        && has("version 2.0")
+        && (has("terms and conditions for use, reproduction, and distribution")
+            || has("licensed under the apache license"))
+    {
         out.push("Apache-2.0");
     }
     if has("llvm exceptions to the apache 2.0 license") {
         out.push("LLVM-exception");
     }
     if has("redistribution and use in source and binary forms") {
-        out.push(if has("neither the name") || has("may be used to endorse or promote") { "BSD-3-Clause" } else { "BSD-2-Clause" });
+        out.push(if has("neither the name") || has("may be used to endorse or promote") {
+            "BSD-3-Clause"
+        } else {
+            "BSD-2-Clause"
+        });
     }
-    if has("permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted") {
-        out.push(if has("provided that the above copyright notice and this permission notice appear in all copies") { "ISC" } else { "0BSD" });
+    if has(
+        "permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted",
+    ) {
+        out.push(
+            if has("provided that the above copyright notice and this permission notice appear in all copies")
+            {
+                "ISC"
+            } else {
+                "0BSD"
+            },
+        );
     }
     if has("this software is provided 'as-is'") && has("altered source versions must be plainly marked") {
         out.push("Zlib");
@@ -131,7 +150,10 @@ pub fn recognise(text: &str) -> Vec<&'static str> {
     if has("this is free and unencumbered software released into the public domain") {
         out.push("Unlicense");
     }
-    if has("mozilla public license version 2.0") || has("mozilla public license, version 2.0") || has("mozilla public license, v. 2.0") {
+    if has("mozilla public license version 2.0")
+        || has("mozilla public license, version 2.0")
+        || has("mozilla public license, v. 2.0")
+    {
         out.push("MPL-2.0");
     }
     if has("unicode license v3") {
@@ -264,11 +286,35 @@ mod tests {
     #[test]
     fn finds_the_licence_files_and_bundled_notices() {
         let d = tempfile::tempdir().unwrap();
-        for f in ["LICENSE-MIT", "LICENSE-APACHE", "licence.md", "COPYING", "NOTICE", "src/lib.rs", "README.md", "license.rs", "third_party/fiat/LICENSE", "vendor/a/b/COPYRIGHT", "vendor/a/b/c/d/LICENSE"] {
+        for f in [
+            "LICENSE-MIT",
+            "LICENSE-APACHE",
+            "licence.md",
+            "COPYING",
+            "NOTICE",
+            "src/lib.rs",
+            "README.md",
+            "license.rs",
+            "third_party/fiat/LICENSE",
+            "vendor/a/b/COPYRIGHT",
+            "vendor/a/b/c/d/LICENSE",
+        ] {
             write(d.path(), f, "x");
         }
-        let names: Vec<String> = files(d.path(), None).iter().map(|p| p.to_string_lossy().into_owned()).collect();
-        assert_eq!(names, ["COPYING", "LICENSE-APACHE", "LICENSE-MIT", "NOTICE", "licence.md", "third_party/fiat/LICENSE", "vendor/a/b/COPYRIGHT"]);
+        let names: Vec<String> =
+            files(d.path(), None).iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        assert_eq!(
+            names,
+            [
+                "COPYING",
+                "LICENSE-APACHE",
+                "LICENSE-MIT",
+                "NOTICE",
+                "licence.md",
+                "third_party/fiat/LICENSE",
+                "vendor/a/b/COPYRIGHT"
+            ]
+        );
         // license.rs is code; vendor/a/b/c/d is more than three levels down.
     }
 
@@ -276,7 +322,10 @@ mod tests {
     fn a_license_file_elsewhere_counts() {
         let d = tempfile::tempdir().unwrap();
         write(d.path(), "legal/TERMS.txt", "x");
-        assert_eq!(files(d.path(), Some(&d.path().join("legal/TERMS.txt"))), [PathBuf::from("legal/TERMS.txt")]);
+        assert_eq!(
+            files(d.path(), Some(&d.path().join("legal/TERMS.txt"))),
+            [PathBuf::from("legal/TERMS.txt")]
+        );
     }
 
     #[test]
@@ -285,7 +334,10 @@ mod tests {
         for (id, _) in STANDARD {
             assert_eq!(recognise(std(id)), [*id], "{id}");
         }
-        assert!(recognise("Copyright 2024 The Authors\nThis product includes software developed at…").is_empty(), "a NOTICE");
+        assert!(
+            recognise("Copyright 2024 The Authors\nThis product includes software developed at…").is_empty(),
+            "a NOTICE"
+        );
         let commented: String = std("ISC").lines().map(|l| ["// ", l, "\n"].concat()).collect();
         assert_eq!(recognise(&commented), ["ISC"], "written as a code comment");
         let starred: String = std("MIT").lines().map(|l| [" * ", l, "\n"].concat()).collect();
@@ -295,18 +347,36 @@ mod tests {
     #[test]
     fn dual_licensed_crate_with_both_files_needs_no_standard_text() {
         let d = tempfile::tempdir().unwrap();
-        write(d.path(), "LICENSE-MIT", &STANDARD.iter().find(|(s, _)| *s == "MIT").unwrap().1.replace("<year> <copyright holders>", "2020 Demo"));
+        write(
+            d.path(),
+            "LICENSE-MIT",
+            &STANDARD
+                .iter()
+                .find(|(s, _)| *s == "MIT")
+                .unwrap()
+                .1
+                .replace("<year> <copyright holders>", "2020 Demo"),
+        );
         write(d.path(), "LICENSE-APACHE", STANDARD.iter().find(|(s, _)| *s == "Apache-2.0").unwrap().1);
         let f = for_package(&package(d.path(), &[]), &parse("MIT OR Apache-2.0").unwrap());
         assert!(f.problems.is_empty() && f.notes.is_empty(), "{f:?}");
-        assert_eq!(f.texts.iter().map(|t| t.file.as_deref().unwrap()).collect::<Vec<_>>(), ["LICENSE-APACHE", "LICENSE-MIT"]);
-        assert!(f.texts[1].body.contains("Copyright (c) 2020 Demo"), "the crate's own copyright line is kept");
+        assert_eq!(
+            f.texts.iter().map(|t| t.file.as_deref().unwrap()).collect::<Vec<_>>(),
+            ["LICENSE-APACHE", "LICENSE-MIT"]
+        );
+        assert!(
+            f.texts[1].body.contains("Copyright (c) 2020 Demo"),
+            "the crate's own copyright line is kept"
+        );
     }
 
     #[test]
     fn a_crate_without_files_gets_standard_texts_naming_its_authors() {
         let d = tempfile::tempdir().unwrap();
-        let f = for_package(&package(d.path(), &["Ann Example <ann@example.net>", "Bo"]), &parse("MIT/Apache-2.0").unwrap());
+        let f = for_package(
+            &package(d.path(), &["Ann Example <ann@example.net>", "Bo"]),
+            &parse("MIT/Apache-2.0").unwrap(),
+        );
         assert_eq!(f.problems, Vec::<String>::new());
         assert_eq!(f.texts.len(), 2);
         assert!(f.texts[0].body.contains("Copyright (c) Ann Example, Bo"), "{}", f.texts[0].body);
@@ -336,7 +406,10 @@ mod tests {
         write(d.path(), "NOTICE", "Demo\nCopyright 2024 The Demo Authors\r\n\r\n");
         let f = for_package(&package(d.path(), &[]), &parse("Apache-2.0").unwrap());
         assert_eq!(f.texts[0].file.as_deref(), Some("NOTICE"));
-        assert_eq!(f.texts[0].body, "Demo\nCopyright 2024 The Demo Authors", "CRLF and trailing blank lines tidied");
+        assert_eq!(
+            f.texts[0].body, "Demo\nCopyright 2024 The Demo Authors",
+            "CRLF and trailing blank lines tidied"
+        );
         assert!(f.texts[1].file.is_none(), "and the standard Apache text, which the package lacks");
     }
 

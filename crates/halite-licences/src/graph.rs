@@ -43,7 +43,10 @@ impl Package {
     #[must_use]
     pub fn source_url(&self) -> Option<String> {
         match &self.source {
-            Some(s) if s.starts_with("registry+https://github.com/rust-lang/crates.io-index") || s.starts_with("sparse+https://index.crates.io/") => {
+            Some(s)
+                if s.starts_with("registry+https://github.com/rust-lang/crates.io-index")
+                    || s.starts_with("sparse+https://index.crates.io/") =>
+            {
                 Some(format!("https://crates.io/crates/{}/{}", self.name, self.version))
             }
             Some(s) if s.starts_with("git+") => Some(s.trim_start_matches("git+").to_string()),
@@ -83,7 +86,12 @@ pub fn built(cargo_tree: &str) -> BTreeSet<(String, String)> {
 ///
 /// # Errors
 /// When the metadata doesn't have the expected shape, or `root` isn't in the workspace.
-pub fn shipped(metadata: &[Value], root: &str, ours: &Ours, built: Option<&BTreeSet<(String, String)>>) -> Result<Vec<Package>, String> {
+pub fn shipped(
+    metadata: &[Value],
+    root: &str,
+    ours: &Ours,
+    built: Option<&BTreeSet<(String, String)>>,
+) -> Result<Vec<Package>, String> {
     let mut found: BTreeMap<(String, String), Package> = BTreeMap::new();
     for m in metadata {
         for p in shipped_one(m, root, ours)? {
@@ -98,7 +106,8 @@ pub fn shipped(metadata: &[Value], root: &str, ours: &Ours, built: Option<&BTree
 
 fn shipped_one(m: &Value, root: &str, ours: &Ours) -> Result<Vec<Package>, String> {
     let packages = m.get("packages").and_then(Value::as_array).ok_or("cargo metadata: no packages")?;
-    let by_id: BTreeMap<&str, &Value> = packages.iter().filter_map(|p| Some((p.get("id")?.as_str()?, p))).collect();
+    let by_id: BTreeMap<&str, &Value> =
+        packages.iter().filter_map(|p| Some((p.get("id")?.as_str()?, p))).collect();
     let members: BTreeSet<&str> = m
         .get("workspace_members")
         .and_then(Value::as_array)
@@ -123,11 +132,14 @@ fn shipped_one(m: &Value, root: &str, ours: &Ours) -> Result<Vec<Package>, Strin
 
     let is_proc_macro = |p: &Value| {
         p.get("targets").and_then(Value::as_array).is_some_and(|ts| {
-            ts.iter().any(|t| t.get("kind").and_then(Value::as_array).is_some_and(|k| k.iter().any(|k| k == "proc-macro")))
+            ts.iter().any(|t| {
+                t.get("kind").and_then(Value::as_array).is_some_and(|k| k.iter().any(|k| k == "proc-macro"))
+            })
         })
     };
     let is_ours = |id: &str, p: &Value| {
-        members.contains(id) || str_of(p, "source").is_some_and(|s| ours.source_prefixes.iter().any(|o| s.starts_with(o)))
+        members.contains(id)
+            || str_of(p, "source").is_some_and(|s| ours.source_prefixes.iter().any(|o| s.starts_with(o)))
     };
 
     let mut seen: BTreeSet<&str> = BTreeSet::from([start]);
@@ -144,7 +156,10 @@ fn shipped_one(m: &Value, root: &str, ours: &Ours) -> Result<Vec<Package>, Strin
         let node = nodes.get(id).ok_or_else(|| format!("cargo metadata: {id} isn't in the resolve graph"))?;
         for dep in node.get("deps").and_then(Value::as_array).into_iter().flatten() {
             // `kind` is null for normal dependencies, "dev" or "build" otherwise.
-            let normal = dep.get("dep_kinds").and_then(Value::as_array).is_some_and(|ks| ks.iter().any(|k| k.get("kind").is_none_or(Value::is_null)));
+            let normal = dep
+                .get("dep_kinds")
+                .and_then(Value::as_array)
+                .is_some_and(|ks| ks.iter().any(|k| k.get("kind").is_none_or(Value::is_null)));
             let Some(dep_id) = dep.get("pkg").and_then(Value::as_str) else { continue };
             if normal && seen.insert(dep_id) {
                 queue.push_back(dep_id);
@@ -156,13 +171,24 @@ fn shipped_one(m: &Value, root: &str, ours: &Ours) -> Result<Vec<Package>, Strin
 
 fn package(p: &Value) -> Result<Package, String> {
     let name = str_of(p, "name").ok_or("cargo metadata: a package without a name")?;
-    let manifest = str_of(p, "manifest_path").ok_or_else(|| format!("cargo metadata: {name} has no manifest_path"))?;
-    let dir = PathBuf::from(manifest).parent().map(PathBuf::from).ok_or_else(|| format!("{name}: odd manifest_path"))?;
+    let manifest =
+        str_of(p, "manifest_path").ok_or_else(|| format!("cargo metadata: {name} has no manifest_path"))?;
+    let dir = PathBuf::from(manifest)
+        .parent()
+        .map(PathBuf::from)
+        .ok_or_else(|| format!("{name}: odd manifest_path"))?;
     Ok(Package {
         version: str_of(p, "version").unwrap_or_default(),
         license: str_of(p, "license"),
         license_file: str_of(p, "license_file").map(|f| dir.join(f)),
-        authors: p.get("authors").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(ToString::to_string).collect(),
+        authors: p
+            .get("authors")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(ToString::to_string)
+            .collect(),
         repository: str_of(p, "repository").or_else(|| str_of(p, "homepage")),
         source: str_of(p, "source"),
         name,
@@ -216,7 +242,8 @@ mod tests {
 
     #[test]
     fn only_what_is_linked_into_the_library() {
-        let names: Vec<String> = shipped(&[metadata()], "ffi", &ours(), None).unwrap().into_iter().map(|p| p.name).collect();
+        let names: Vec<String> =
+            shipped(&[metadata()], "ffi", &ours(), None).unwrap().into_iter().map(|p| p.name).collect();
         assert_eq!(names, ["derive", "serde", "via-ours"]);
         // derive: a proc-macro is kept, its dependency (syn) isn't; tempfile (dev) and cc
         // (build) don't ship; ffi, core and ours-git are ours, but via-ours (behind ours-git) ships.
@@ -226,13 +253,21 @@ mod tests {
     fn several_platforms_are_merged() {
         let mut other = metadata();
         other["resolve"]["nodes"][0]["deps"].as_array_mut().unwrap().push(dep("cc", None)); // a platform where cc is linked
-        let names: Vec<String> = shipped(&[metadata(), other], "ffi", &ours(), None).unwrap().into_iter().map(|p| p.name).collect();
+        let names: Vec<String> = shipped(&[metadata(), other], "ffi", &ours(), None)
+            .unwrap()
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
         assert_eq!(names, ["cc", "derive", "serde", "via-ours"]);
     }
 
     #[test]
     fn where_to_read_the_source() {
-        let p = shipped(&[metadata()], "ffi", &ours(), None).unwrap().into_iter().find(|p| p.name == "serde").unwrap();
+        let p = shipped(&[metadata()], "ffi", &ours(), None)
+            .unwrap()
+            .into_iter()
+            .find(|p| p.name == "serde")
+            .unwrap();
         assert_eq!(p.source_url().as_deref(), Some("https://crates.io/crates/serde/1.0.0"));
         assert_eq!(p.dir, PathBuf::from("/r/serde"));
     }
@@ -242,8 +277,13 @@ mod tests {
         let tree = "ffi v1.0.0 (/r/ffi)\nserde v1.0.0\nderive v1.0.0 (proc-macro)\nserde v1.0.0 (*)\n";
         let b = built(tree);
         assert!(b.contains(&("derive".to_string(), "1.0.0".to_string())));
-        let names: Vec<String> = shipped(&[metadata()], "ffi", &ours(), Some(&b)).unwrap().into_iter().map(|p| p.name).collect();
-        assert_eq!(names, ["derive", "serde"], "via-ours is in the graph but not built (an optional dependency)");
+        let names: Vec<String> =
+            shipped(&[metadata()], "ffi", &ours(), Some(&b)).unwrap().into_iter().map(|p| p.name).collect();
+        assert_eq!(
+            names,
+            ["derive", "serde"],
+            "via-ours is in the graph but not built (an optional dependency)"
+        );
     }
 
     #[test]

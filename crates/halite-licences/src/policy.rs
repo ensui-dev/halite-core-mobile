@@ -50,7 +50,10 @@ impl Policy {
     pub fn new(allow: &[&str], exceptions: &[(&str, &[&str])]) -> Self {
         Self {
             allow: allow.iter().map(ToString::to_string).collect(),
-            exceptions: exceptions.iter().map(|(n, a)| ((*n).to_string(), a.iter().map(ToString::to_string).collect())).collect(),
+            exceptions: exceptions
+                .iter()
+                .map(|(n, a)| ((*n).to_string(), a.iter().map(ToString::to_string).collect()))
+                .collect(),
         }
     }
 

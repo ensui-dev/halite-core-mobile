@@ -197,7 +197,12 @@ impl Expr {
             flatten(self, and, &mut parts);
             parts.sort_by_key(ToString::to_string);
             parts.dedup();
-            parts.into_iter().reduce(|a, b| if and { Expr::And(Box::new(a), Box::new(b)) } else { Expr::Or(Box::new(a), Box::new(b)) }).unwrap_or_else(|| self.clone())
+            parts
+                .into_iter()
+                .reduce(|a, b| {
+                    if and { Expr::And(Box::new(a), Box::new(b)) } else { Expr::Or(Box::new(a), Box::new(b)) }
+                })
+                .unwrap_or_else(|| self.clone())
         };
         match self {
             Expr::Licence { .. } => self.clone(),
@@ -215,11 +220,7 @@ impl Expr {
     }
 
     fn write_side(&self, f: &mut fmt::Formatter<'_>, parent: u8) -> fmt::Result {
-        if self.precedence() < parent {
-            write!(f, "({self})")
-        } else {
-            write!(f, "{self}")
-        }
+        if self.precedence() < parent { write!(f, "({self})") } else { write!(f, "{self}") }
     }
 }
 
@@ -258,7 +259,10 @@ mod tests {
         assert_eq!(canon("MIT/Apache-2.0"), "MIT OR Apache-2.0", "the pre-SPDX slash");
         assert_eq!(canon("mit or apache-2.0"), "mit OR apache-2.0", "operators in any case");
         assert_eq!(canon("(MIT OR Apache-2.0) AND ISC"), "(MIT OR Apache-2.0) AND ISC");
-        assert_eq!(canon("Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"), "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT");
+        assert_eq!(
+            canon("Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"),
+            "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+        );
         assert_eq!(canon("((MIT))"), "MIT");
         assert_eq!(canon("GPL-2.0+"), "GPL-2.0+");
     }
@@ -272,7 +276,10 @@ mod tests {
 
     #[test]
     fn names_every_id_once() {
-        assert_eq!(parse("(MIT OR Apache-2.0) AND (ISC OR MIT)").unwrap().ids(), ["MIT", "Apache-2.0", "ISC"]);
+        assert_eq!(
+            parse("(MIT OR Apache-2.0) AND (ISC OR MIT)").unwrap().ids(),
+            ["MIT", "Apache-2.0", "ISC"]
+        );
         assert_eq!(parse("Apache-2.0 WITH LLVM-exception").unwrap().ids(), ["Apache-2.0", "LLVM-exception"]);
     }
 

@@ -12,7 +12,8 @@ use halite_licences::policy::Policy;
 use halite_licences::report;
 use std::process::{Command, ExitCode};
 
-const USAGE: &str = "usage: halite-licences --root <crate> --target <triple>... --out <file> [--policy deny.toml]";
+const USAGE: &str =
+    "usage: halite-licences --root <crate> --target <triple>... --out <file> [--policy deny.toml]";
 
 fn main() -> ExitCode {
     match run() {
@@ -51,7 +52,8 @@ fn run() -> Result<String, Vec<String>> {
         return Err(vec![format!("at least one --target. {USAGE}")]);
     }
 
-    let policy_text = std::fs::read_to_string(&policy_path).map_err(|e| vec![format!("{policy_path}: {e}")])?;
+    let policy_text =
+        std::fs::read_to_string(&policy_path).map_err(|e| vec![format!("{policy_path}: {e}")])?;
     let policy = Policy::from_deny_toml(&policy_text).map_err(|e| vec![e])?;
 
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
@@ -59,11 +61,29 @@ fn run() -> Result<String, Vec<String>> {
     let mut built = std::collections::BTreeSet::new();
     for t in &targets {
         let o = Command::new(&cargo)
-            .args(["tree", "--locked", "-p", &root, "-e", "normal", "--target", t, "--prefix", "none", "-f", "{p}", "--charset", "ascii"])
+            .args([
+                "tree",
+                "--locked",
+                "-p",
+                &root,
+                "-e",
+                "normal",
+                "--target",
+                t,
+                "--prefix",
+                "none",
+                "-f",
+                "{p}",
+                "--charset",
+                "ascii",
+            ])
             .output()
             .map_err(|e| vec![format!("cargo tree: {e}")])?;
         if !o.status.success() {
-            return Err(vec![format!("cargo tree --target {t}: {}", String::from_utf8_lossy(&o.stderr).trim())]);
+            return Err(vec![format!(
+                "cargo tree --target {t}: {}",
+                String::from_utf8_lossy(&o.stderr).trim()
+            )]);
         }
         built.extend(graph::built(&String::from_utf8_lossy(&o.stdout)));
         let o = Command::new(&cargo)
@@ -71,9 +91,14 @@ fn run() -> Result<String, Vec<String>> {
             .output()
             .map_err(|e| vec![format!("cargo metadata: {e}")])?;
         if !o.status.success() {
-            return Err(vec![format!("cargo metadata --filter-platform {t}: {}", String::from_utf8_lossy(&o.stderr).trim())]);
+            return Err(vec![format!(
+                "cargo metadata --filter-platform {t}: {}",
+                String::from_utf8_lossy(&o.stderr).trim()
+            )]);
         }
-        metadata.push(serde_json::from_slice(&o.stdout).map_err(|e| vec![format!("cargo metadata output: {e}")])?);
+        metadata.push(
+            serde_json::from_slice(&o.stdout).map_err(|e| vec![format!("cargo metadata output: {e}")])?,
+        );
     }
 
     let ours = Ours { source_prefixes: vec!["git+https://github.com/ensui-dev/".into()] };

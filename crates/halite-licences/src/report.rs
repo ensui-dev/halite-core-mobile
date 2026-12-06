@@ -68,7 +68,13 @@ pub fn build(kind: &str, packages: Vec<Package>, policy: &Policy) -> Result<Valu
                 id
             })
             .collect();
-        checked.push(Checked { licence: expr.to_string(), normalised: expr.normalised().to_string(), texts: ids, notes: found.notes, package: p });
+        checked.push(Checked {
+            licence: expr.to_string(),
+            normalised: expr.normalised().to_string(),
+            texts: ids,
+            notes: found.notes,
+            package: p,
+        });
     }
     if !problems.is_empty() {
         return Err(problems);
@@ -76,7 +82,11 @@ pub fn build(kind: &str, packages: Vec<Package>, policy: &Policy) -> Result<Valu
 
     let mut groups: BTreeMap<String, Vec<Checked>> = BTreeMap::new();
     for c in checked {
-        let key = c.package.repository.as_deref().map_or_else(|| format!("crate:{}", c.package.name), normalise_url);
+        let key = c
+            .package
+            .repository
+            .as_deref()
+            .map_or_else(|| format!("crate:{}", c.package.name), normalise_url);
         groups.entry(key).or_default().push(c);
     }
     let mut out: Vec<Value> = groups.into_iter().map(|(key, members)| group(&key, members)).collect();
@@ -101,7 +111,11 @@ fn normalise_url(url: &str) -> String {
         Some((host, path)) => {
             // github.com/org/repo/tree/main/crates/x → github.com/org/repo
             let path: Vec<&str> = path.split('/').collect();
-            let keep = if host.eq_ignore_ascii_case("github.com") || host.eq_ignore_ascii_case("gitlab.com") { 2.min(path.len()) } else { path.len() };
+            let keep = if host.eq_ignore_ascii_case("github.com") || host.eq_ignore_ascii_case("gitlab.com") {
+                2.min(path.len())
+            } else {
+                path.len()
+            };
             format!("https://{}/{}", host.to_ascii_lowercase(), path[..keep].join("/"))
         }
         None => u,
@@ -109,19 +123,35 @@ fn normalise_url(url: &str) -> String {
 }
 
 fn group(key: &str, mut members: Vec<Checked>) -> Value {
-    members.sort_by(|a, b| (a.package.name.as_str(), a.package.version.as_str()).cmp(&(b.package.name.as_str(), b.package.version.as_str())));
+    members.sort_by(|a, b| {
+        (a.package.name.as_str(), a.package.version.as_str())
+            .cmp(&(b.package.name.as_str(), b.package.version.as_str()))
+    });
     let repo_name = key.rsplit('/').next().unwrap_or_default().to_string();
     // The crate named like its repository, else the project ("RustCrypto/utils"), else the
     // shortest crate name.
-    let project = key.strip_prefix("https://").and_then(|r| r.split_once('/')).map(|(_, path)| path.to_string()).filter(|p| p.contains('/'));
+    let project = key
+        .strip_prefix("https://")
+        .and_then(|r| r.split_once('/'))
+        .map(|(_, path)| path.to_string())
+        .filter(|p| p.contains('/'));
     let name = members
         .iter()
         .map(|m| m.package.name.clone())
-        .find(|n| *n == repo_name || n.replace('_', "-") == repo_name.trim_end_matches("-rs").replace('_', "-"))
+        .find(|n| {
+            *n == repo_name || n.replace('_', "-") == repo_name.trim_end_matches("-rs").replace('_', "-")
+        })
         .or(if members.len() > 1 { project } else { None })
-        .unwrap_or_else(|| members.iter().map(|m| m.package.name.clone()).min_by_key(|n| (n.len(), n.clone())).unwrap_or_default());
+        .unwrap_or_else(|| {
+            members
+                .iter()
+                .map(|m| m.package.name.clone())
+                .min_by_key(|n| (n.len(), n.clone()))
+                .unwrap_or_default()
+        });
     // One entry per distinct licence, however each crate orders it.
-    let mut licences: Vec<(String, String)> = members.iter().map(|m| (m.normalised.clone(), m.licence.clone())).collect();
+    let mut licences: Vec<(String, String)> =
+        members.iter().map(|m| (m.normalised.clone(), m.licence.clone())).collect();
     licences.sort();
     licences.dedup_by(|a, b| a.0 == b.0);
     let licences: Vec<String> = licences.into_iter().map(|(_, shown)| shown).collect();
@@ -196,7 +226,8 @@ mod tests {
             &Policy::new(&["MIT", "Apache-2.0", "MPL-2.0"], &[]),
         )
         .unwrap();
-        let names: Vec<&str> = r["groups"].as_array().unwrap().iter().map(|g| g["name"].as_str().unwrap()).collect();
+        let names: Vec<&str> =
+            r["groups"].as_array().unwrap().iter().map(|g| g["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["alpha", "uniffi", "zeta"]);
         assert_eq!(r["groups"][0]["packages"][0]["licence"], "MIT OR Apache-2.0");
         let uniffi = &r["groups"][1];
@@ -216,19 +247,30 @@ mod tests {
     fn one_licence_written_two_ways_is_one_licence() {
         let r = build(
             "rust",
-            vec![p("cmov", Some("Apache-2.0 OR MIT"), Some("https://github.com/RustCrypto/utils")), p("cpufeatures", Some("MIT OR Apache-2.0"), Some("https://github.com/RustCrypto/utils"))],
+            vec![
+                p("cmov", Some("Apache-2.0 OR MIT"), Some("https://github.com/RustCrypto/utils")),
+                p("cpufeatures", Some("MIT OR Apache-2.0"), Some("https://github.com/RustCrypto/utils")),
+            ],
             &policy(),
         )
         .unwrap();
         assert_eq!(r["groups"][0]["licence"], "Apache-2.0 OR MIT");
-        assert_eq!(r["groups"][0]["name"], "RustCrypto/utils", "no crate is named like the repository: the project's name");
+        assert_eq!(
+            r["groups"][0]["name"], "RustCrypto/utils",
+            "no crate is named like the repository: the project's name"
+        );
     }
 
     #[test]
     fn reports_every_problem() {
         let e = build(
             "rust",
-            vec![p("none", None, None), p("bad", Some("MIT OR"), None), p("gpl", Some("GPL-3.0-only"), None), p("special", Some("MPL-2.0"), None)],
+            vec![
+                p("none", None, None),
+                p("bad", Some("MIT OR"), None),
+                p("gpl", Some("GPL-3.0-only"), None),
+                p("special", Some("MPL-2.0"), None),
+            ],
             &policy(),
         )
         .unwrap_err();
