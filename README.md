@@ -14,7 +14,8 @@ this core as a package (an AAR from GitHub Packages, an XCFramework release asse
 | `crates/halite-mobile-net` | Sign-in through Halite ID (OIDC with PKCE), the Halite Deploy API, device-key request signing; an in-memory fake suite for tests. |
 | `crates/halite-mobile-ffi` | The UniFFI exports and the binding generator (`uniffi-bindgen`). |
 | `crates/halite-licences` | Build tool: the open-source notices for the Rust code an app ships (below). |
-| `licences/texts/` | Standard SPDX licence texts, for crates that publish no licence file. |
+| `android/halite-licences-gradle` | Gradle plugin `dev.ensui.halite.licences`: the notices for an app's Java and Kotlin libraries (below). |
+| `licences/texts/` | Standard SPDX licence texts, for packages that publish no licence file (both tools). |
 | `android/` | Gradle project for the AARs `halite-core-android` (bindings + `libhalite_mobile_ffi.so`) and `halite-ui-android` (the suite's Compose theme), with their tests. |
 | `design/tokens/` | A copy of the approved design tokens (`SOURCE` names the design commit); `scripts/gen-ui-tokens.py` generates the theme's colours from them. |
 | `scripts/` | `build-android.sh` (the .so files, the bindings, the AAR). |
@@ -45,6 +46,25 @@ plugin, and stricter than one:
 - Anything it can't account for (no licence, not an SPDX expression, not allowed, no text)
   stops the build, listing every problem at once.
 - The output is deterministic: crates grouped by project, each text stored once.
+
+The apps' Java and Kotlin libraries get the same from our Gradle plugin, which writes
+`assets/halite/licences-android.json` for each variant (from what the APK ships):
+
+```kotlin
+plugins { id("dev.ensui.halite.licences") version "<core version>" }
+haliteLicences {
+    // Only when a POM names its licence vaguely or not at all, after reading the terms:
+    licence("com.example:lib", "BSD-3-Clause")
+}
+```
+
+It reads each library's POM and its parents', and the licence files in the whole AAR or
+JAR (AndroidX keeps them under `META-INF/androidx/`). Several licences in a POM are read as
+all applying, the reading that can't understate what's owed, unless the project states a
+choice (JNA's "LGPL-2.1-or-later OR Apache-2.0" is built in). Links to bundled code
+(libyuv in CameraX) name that code's licence and authors. A name and link that disagree,
+or a vague name ("BSD"), stop the build with the line to add. Works with the configuration
+cache.
 
 ```sh
 cargo run -p halite-licences -- --root halite-mobile-ffi \
