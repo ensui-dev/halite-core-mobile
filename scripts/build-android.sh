@@ -45,7 +45,7 @@ cargo run -q -p halite-licences -- --root halite-mobile-ffi \
 
 cd android
 if [ "$TEST" = yes ]; then
-  ./gradlew --no-daemon -q :halite-core-android:testDebugUnitTest :halite-ui-android:testDebugUnitTest
+  ./gradlew --no-daemon -q :halite-core-android:testDebugUnitTest :halite-ui-android:testDebugUnitTest :halite-licences-gradle:test
 fi
 ./gradlew --no-daemon -q ":halite-core-android:assemble${PROFILE^}" ":halite-ui-android:assemble${PROFILE^}"
 AAR="halite-core-android/build/outputs/aar/halite-core-android-$PROFILE.aar"
