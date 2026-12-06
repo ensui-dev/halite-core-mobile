@@ -55,4 +55,13 @@ class ShapeTypeMotionTest {
         assertTrue("feedback is the quickest", all.all { it.stiffness <= HaliteMotion.feedback.stiffness })
         assertEquals(100, HaliteMotion.REDUCED_MS)
     }
+
+    @Test fun theHighlightIsATwoSecondDeceleratingFade() {
+        val h = HaliteMotion.highlight
+        assertEquals("pattern 14: noticed, then gone", 2000, h.durationMs)
+        assertEquals(listOf(0f, 0f, 0f, 1f), listOf(h.x1, h.y1, h.x2, h.y2))
+        assertEquals("starts fast", 0f, h.easing.transform(0f), 0.001f)
+        assertTrue("decelerates: most of the change happens early", h.easing.transform(0.25f) > 0.5f)
+        assertEquals(1f, h.easing.transform(1f), 0.001f)
+    }
 }

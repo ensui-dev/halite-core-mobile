@@ -80,6 +80,12 @@
           "value": 450,
           "unit": "ms"
         }
+      },
+      "highlight": {
+        "$value": {
+          "value": 2000,
+          "unit": "ms"
+        }
       }
     },
     "transition": {
@@ -201,6 +207,23 @@
               "stiffness": 380
             },
             "swiftui": ".spring(duration: 0.45, bounce: 0.2)"
+          }
+        }
+      },
+      "highlight": {
+        "$value": {
+          "duration": "{motion.duration.highlight}",
+          "delay": {
+            "value": 0,
+            "unit": "ms"
+          },
+          "timingFunction": "{motion.easing.decelerate}"
+        },
+        "$description": "The highlight on a row or cell that changed fades over 2 s. Reduced motion: it stays 2 s, then goes with a 100 ms colour change.",
+        "$extensions": {
+          "sh.halite": {
+            "compose": "tween(2000, easing = CubicBezierEasing(0f, 0f, 0f, 1f))",
+            "swiftui": ".timingCurve(0, 0, 0, 1, duration: 2)"
           }
         }
       }

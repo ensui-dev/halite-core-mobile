@@ -218,8 +218,11 @@ def shape_type_motion():
         "",
         "package dev.ensui.halite.ui",
         "",
+        "import androidx.compose.animation.core.CubicBezierEasing",
         "import androidx.compose.animation.core.SpringSpec",
+        "import androidx.compose.animation.core.TweenSpec",
         "import androidx.compose.animation.core.spring",
+        "import androidx.compose.animation.core.tween",
         "import androidx.compose.foundation.shape.RoundedCornerShape",
         "import androidx.compose.material3.Shapes",
         "import androidx.compose.material3.Typography",
@@ -287,23 +290,60 @@ def shape_type_motion():
     lines += [f"    {slot} = RoundedCornerShape(HaliteRadius.{name})," for slot, name in m3_shapes.items()]
     lines += [")", ""]
 
-    # Motion (D18): springs on phones.
+    # Motion (D18): springs on phones; a role without a spring (the highlight) is a timed
+    # curve, from its duration and cubic-bezier timing function.
+    def alias(v):  # "{motion.easing.decelerate}" -> that token's value
+        while isinstance(v, str) and v.startswith("{") and v.endswith("}"):
+            node = tree
+            for k in v[1:-1].split("."):
+                node = node[k]
+            v = node["$value"]
+        return v
+
+    def ms(v, path):
+        v = alias(v)
+        if v.get("unit") == "ms":
+            return int(v["value"])
+        if v.get("unit") == "s":
+            return int(round(float(v["value"]) * 1000))
+        raise SystemExit(f"{path}: duration in {v.get('unit')}")
     lines += ["/** A spring from the motion tokens. */", "@Immutable",
               "class HaliteSpring(val dampingRatio: Float, val stiffness: Float) {",
               "    /** As an animation spec. */",
               "    fun <T> spec(): SpringSpec<T> = spring(dampingRatio = dampingRatio, stiffness = stiffness)", "}", "",
-              "/** Motion only to show what changed (D18): one spring per role. Under reduced motion, cross-fade for [REDUCED_MS] or don't animate. */",
+              "/** A timed curve from the motion tokens (a duration and a cubic-bezier easing). */", "@Immutable",
+              "class HaliteTween(val durationMs: Int, val x1: Float, val y1: Float, val x2: Float, val y2: Float) {",
+              "    /** The easing curve. */",
+              "    val easing = CubicBezierEasing(x1, y1, x2, y2)",
+              "",
+              "    /** As an animation spec. */",
+              "    fun <T> spec(): TweenSpec<T> = tween(durationMs, easing = easing)", "}", "",
+              "/** Motion only to show what changed (D18): one spring per role, or a timed curve. Under reduced motion, cross-fade for [REDUCED_MS] or don't animate. */",
               "object HaliteMotion {"]
+    springs = 0
     for path, node in transitions.items():
-        sp = ext(node)["spring"]
+        e = ext(node)
         desc = node.get("$description")
         if desc:
             lines.append(f"    /** {desc} */")
-        lines.append(f"    val {path.split('.')[-1]} = HaliteSpring({float(sp['dampingRatio'])}f, {float(sp['stiffness'])}f)")
+        name = path.split(".")[-1]
+        if "spring" in e:
+            sp = e["spring"]
+            springs += 1
+            lines.append(f"    val {name} = HaliteSpring({float(sp['dampingRatio'])}f, {float(sp['stiffness'])}f)")
+        else:
+            v = node["$value"]
+            curve = alias(v["timingFunction"])
+            if not (isinstance(curve, list) and len(curve) == 4):
+                raise SystemExit(f"{path}: timing function {curve!r} isn't a resolved cubic-bezier")
+            if ms(v["delay"], path) != 0:
+                raise SystemExit(f"{path}: a delay isn't supported")
+            args = ", ".join(f"{float(c)}f" for c in curve)
+            lines.append(f"    val {name} = HaliteTween({ms(v['duration'], path)}, {args})")
     reduced = tree["motion"]["duration"]["reduced"]["$value"]
     lines += ["", "    /** The cross-fade under reduced motion, in ms. */", f"    const val REDUCED_MS = {reduced['value']}", "}", ""]
     open(OUT_STM, "w").write("\n".join(lines))
-    print(f"wrote {os.path.relpath(OUT_STM, ROOT)}: {len(types)} type roles, {len(m3_shapes)} shapes, {len(transitions)} springs")
+    print(f"wrote {os.path.relpath(OUT_STM, ROOT)}: {len(types)} type roles, {len(m3_shapes)} shapes, {springs} springs, {len(transitions) - springs} timed curves")
 
 
 if __name__ == "__main__":

@@ -818,6 +818,30 @@
             "hex": "#00353c"
           }
         }
+      },
+      "fleet": {
+        "accent": {
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [
+              0.3294,
+              0.8667,
+              0.8078
+            ],
+            "hex": "#54ddce"
+          }
+        },
+        "subtle": {
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [
+              0.0,
+              0.2118,
+              0.1922
+            ],
+            "hex": "#003631"
+          }
+        }
       }
     },
     "$extensions": {

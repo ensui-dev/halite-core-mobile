@@ -66,13 +66,15 @@ def platform_ext(role, m3):
 
 # ---------------------------------------------------------------- colour: one file per theme ----
 THEMES = {"light": "light", "dark": "dark", "light-hc": "light_hc", "dark-hc": "dark_hc"}
-APPS = ["id", "deploy", "projects", "desk", "dash", "vault"]
-VAULT = {"light": (0.42, 0.06), "dark": (0.62, 0.10), "light_hc": (0.36, 0.06), "dark_hc": (0.72, 0.10)}  # slate-teal h210, pending W-S4-2
+APPS = ["id", "deploy", "projects", "desk", "dash", "vault", "fleet"]
+VAULT = {"light": (0.42, 0.06), "dark": (0.62, 0.10), "light_hc": (0.36, 0.06), "dark_hc": (0.72, 0.10)}  # slate-teal h210 (owner W-S4-2 a, D34)
 for theme, mode in THEMES.items():
     p = P.build(mode)
     m = P.MODES[mode]; f = 1 if mode.startswith("light") else -0.75
     p["accent.vault"] = P.hexof(*VAULT[mode], 210)
     p["accent.vault.subtle"] = P.hexof(m["accent_subtle_L"], m["accent_subtle_C"], 210)
+    # Halite Fleet shares Halite Deploy's accent (D33, owner W-FL-1 a): a recorded exception to D1.
+    p["accent.fleet"] = p["accent.deploy"]; p["accent.fleet.subtle"] = p["accent.deploy.subtle"]
     tree = {"$type": "color"}
     for role, hx in p.items():
         if role == "focus": continue
@@ -173,11 +175,16 @@ for role, ms, ease, m3, spring, swift in MOT:
     motion["duration"][role] = {"$value": dur(ms)}
     motion.setdefault("transition", {"$type": "transition"})[role] = {"$value": {"duration": f"{{motion.duration.{role}}}", "delay": dur(0), "timingFunction": f"{{motion.easing.{ease}}}"},
         "$extensions": {NS: {"compose": m3 + "()", "spring": {"dampingRatio": spring[0], "stiffness": spring[1]}, "swiftui": swift}}}
+# the "what changed" highlight is a timed fade, not a spring (pattern 14; agreed with halite-ux-mobile, 2026-12-03)
+motion["duration"]["highlight"] = {"$value": dur(2000)}
+motion["transition"]["highlight"] = {"$value": {"duration": "{motion.duration.highlight}", "delay": dur(0), "timingFunction": "{motion.easing.decelerate}"},
+    "$description": "The highlight on a row or cell that changed fades over 2 s. Reduced motion: it stays 2 s, then goes with a 100 ms colour change.",
+    "$extensions": {NS: {"compose": "tween(2000, easing = CubicBezierEasing(0f, 0f, 0f, 1f))", "swiftui": ".timingCurve(0, 0, 0, 1, duration: 2)"}}}
 write("base/motion.tokens.json", {"$description": "Motion (D18): only to show what changed; each role carries web timing and phone springs.", "motion": motion})
 
 # ---------------------------------------------------------------- resolver ------------------------
 resolver = {"$schema": "https://www.designtokens.org/schemas/2025.10/resolver.json", "name": "Halite", "version": "2025.10",
- "description": "Halite design tokens. Inputs: theme (light, dark, light-hc, dark-hc) and app (id, deploy, projects, desk, dash, vault).",
+ "description": "Halite design tokens. Inputs: theme (light, dark, light-hc, dark-hc) and app (id, deploy, projects, desk, dash, vault, fleet).",
  "sets": {"base": {"sources": [{"$ref": f"base/{n}.tokens.json"} for n in ("space", "size", "radius", "shadow", "type", "motion")]}},
  "modifiers": {
    "theme": {"description": "Colour theme and contrast (D3, D14).", "contexts": {t: [{"$ref": f"color/{t}.tokens.json"}] for t in THEMES}, "default": "light"},
