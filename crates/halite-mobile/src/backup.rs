@@ -23,8 +23,9 @@ use crate::vault;
 
 /// The file's first bytes.
 pub const MAGIC: &[u8; 4] = b"HALB";
-/// The format this code writes.
-pub const VERSION: u8 = 1;
+/// The format this code writes (2: per-account code settings, as in the vault's format 2).
+/// Format 1 still restores.
+pub const VERSION: u8 = 2;
 /// Shortest passphrase accepted, in characters.
 pub const MIN_PASSPHRASE_CHARS: usize = 12;
 
@@ -111,6 +112,19 @@ fn create_with(
     t: u32,
     p: u32,
 ) -> Result<Vec<u8>, BackupError> {
+    let contents = vault::serialise(accounts).map_err(|_| BackupError::Malformed)?;
+    seal(contents, VERSION, passphrase, m, t, p)
+}
+
+/// Seals `contents` (in the vault's format `version`) as a backup file.
+fn seal(
+    contents: Zeroizing<Vec<u8>>,
+    version: u8,
+    passphrase: &str,
+    m: u32,
+    t: u32,
+    p: u32,
+) -> Result<Vec<u8>, BackupError> {
     if passphrase.chars().count() < MIN_PASSPHRASE_CHARS {
         return Err(BackupError::WeakPassphrase);
     }
@@ -121,13 +135,13 @@ fn create_with(
     rng.fill(&mut nonce).map_err(|_| BackupError::Random)?;
     let mut header = Vec::with_capacity(HEADER_LEN);
     header.extend_from_slice(MAGIC);
-    header.extend_from_slice(&[VERSION, 0, 0, 0]);
+    header.extend_from_slice(&[version, 0, 0, 0]);
     for v in [m, t, p] {
         header.extend_from_slice(&v.to_le_bytes());
     }
     header.extend_from_slice(&salt);
     let key = derive(passphrase, &salt, m, t, p)?;
-    let mut body = vault::serialise(accounts).map_err(|_| BackupError::Malformed)?;
+    let mut body = contents;
     key.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(&header), &mut *body)
         .map_err(|_| BackupError::Malformed)?;
     let mut out = header;
@@ -147,6 +161,8 @@ pub struct Header<'a> {
     pub p_cost: u32,
     /// The salt.
     pub salt: &'a [u8],
+    /// The format version.
+    pub version: u8,
     /// The bytes authenticated as associated data.
     pub aad: &'a [u8],
     /// The nonce.
@@ -164,7 +180,7 @@ pub fn parse_header(file: &[u8]) -> Result<Header<'_>, BackupError> {
     if file.len() < 5 || &file[..4] != MAGIC {
         return Err(BackupError::NotABackup);
     }
-    if file[4] != VERSION {
+    if !(1..=VERSION).contains(&file[4]) {
         return Err(BackupError::UnsupportedVersion(file[4]));
     }
     if file.len() < HEADER_LEN + NONCE_LEN + TAG_LEN || file[5..8] != [0, 0, 0] {
@@ -182,6 +198,7 @@ pub fn parse_header(file: &[u8]) -> Result<Header<'_>, BackupError> {
         .try_into()
         .map_err(|_| BackupError::WrongPassphraseOrDamaged)?;
     Ok(Header {
+        version: file[4],
         m_cost,
         t_cost,
         p_cost,
@@ -203,7 +220,7 @@ pub fn restore(file: &[u8], passphrase: &str) -> Result<Accounts, BackupError> {
     let plain = key
         .open_in_place(Nonce::assume_unique_for_key(h.nonce), Aad::from(h.aad), &mut body)
         .map_err(|_| BackupError::WrongPassphraseOrDamaged)?;
-    vault::deserialise(plain).map_err(|_| BackupError::Malformed)
+    vault::deserialise_version(plain, h.version).map_err(|_| BackupError::Malformed)
 }
 
 #[cfg(test)]
@@ -225,9 +242,37 @@ mod tests {
     }
 
     #[test]
+    fn format_1_backups_still_restore() {
+        // A backup made before code settings: issuer, account, secret only.
+        let mut plain = 1u32.to_le_bytes().to_vec();
+        for b in [&b"ACME"[..], b"jane", b"12345678901234567890"] {
+            plain.extend_from_slice(&u16::try_from(b.len()).unwrap().to_le_bytes());
+            plain.extend_from_slice(b);
+        }
+        let file = seal(Zeroizing::new(plain), 1, PASS, Params::MIN_M_COST, 1, 1).unwrap();
+        assert_eq!(parse_header(&file).unwrap().version, 1);
+        let a = restore(&file, PASS).unwrap();
+        assert_eq!(a.items()[0].settings, crate::otpauth::CodeSettings::default());
+        assert_eq!(a.items()[0].code_at(59).digits, "287082");
+    }
+
+    #[test]
+    fn code_settings_survive_a_backup() {
+        let mut accounts = sample();
+        accounts
+            .add_uri("otpauth://totp/Bank:me?secret=MFRGGZDFMZTWQ2LK&algorithm=SHA256&digits=8&period=60")
+            .unwrap();
+        let file = quick(&accounts, PASS).unwrap();
+        assert_eq!(parse_header(&file).unwrap().version, VERSION);
+        let back = restore(&file, PASS).unwrap();
+        assert_eq!(back.items()[2].settings, accounts.items()[2].settings);
+        assert_eq!(back.items()[2].code_at(1_800_000_000), accounts.items()[2].code_at(1_800_000_000));
+    }
+
+    #[test]
     fn restores_with_the_right_passphrase_only() {
         let file = quick(&sample(), PASS).unwrap();
-        assert_eq!(&file[..5], b"HALB\x01");
+        assert_eq!(&file[..5], b"HALB\x02");
         let back = restore(&file, PASS).unwrap();
         assert_eq!(back.items().len(), 2);
         assert_eq!(back.items()[1].code_at(1_800_000_000), sample().items()[1].code_at(1_800_000_000));

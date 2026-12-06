@@ -120,12 +120,15 @@ pub struct AccountInfo {
 pub struct CodeInfo {
     /// The account.
     pub id: u64,
-    /// Six digits with a space in the middle (`123 456`), for showing.
+    /// The digits in two groups (`123 456`, or `1234 5678` for 8 digits), for showing.
     pub display: String,
-    /// The six digits alone, for copying.
+    /// The digits alone, for copying.
     pub digits: String,
-    /// Seconds until the next code (1–30).
+    /// Seconds until the next code (1 to `period`).
     pub seconds_left: u32,
+    /// Seconds each code lasts: 30 or 60. Rows with another period than most show their own
+    /// countdown.
+    pub period: u32,
 }
 
 /// What restoring from Settings did: "Added 2 accounts. 1 was already here."
@@ -333,6 +336,7 @@ impl Vault {
                         display: c.display,
                         digits: c.digits,
                         seconds_left: u32::try_from(c.seconds_left).unwrap_or(30),
+                        period: u32::try_from(c.period).unwrap_or(30),
                     }
                 })
                 .collect())
