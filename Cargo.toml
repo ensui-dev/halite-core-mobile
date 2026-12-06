@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/halite-mobile", "crates/halite-mobile-net", "crates/halite-mobile-ffi"]
+members = ["crates/halite-mobile", "crates/halite-mobile-net", "crates/halite-mobile-ffi", "crates/halite-licences"]
 # legacy/: the frozen Slint app and the phase-0 prototypes (reference only, not built).
 exclude = ["legacy", "fuzz"]
 

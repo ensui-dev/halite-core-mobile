@@ -1,0 +1,21 @@
+[package]
+name = "halite-licences"
+description = "Build tool: the open-source notices for the Rust code the Halite apps ship, from cargo metadata and the crates' own licence files. Not part of the apps."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+ring.workspace = true
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
+serde.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -84,4 +84,5 @@ jobs:
           swift package compute-checksum HaliteCoreFFI.xcframework.zip > HaliteCoreFFI.xcframework.zip.checksum
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes "Halite mobile core $TAG" 2>/dev/null || true
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
-            HaliteCoreFFI.xcframework.zip HaliteCoreFFI.xcframework.zip.checksum Sources/HaliteCore/HaliteCore.swift
+            HaliteCoreFFI.xcframework.zip HaliteCoreFFI.xcframework.zip.checksum Sources/HaliteCore/HaliteCore.swift \
+            build/licences-rust.json

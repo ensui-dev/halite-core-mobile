@@ -48,6 +48,11 @@ xcodebuild -create-xcframework \
   -output apple/HaliteCoreFFI.xcframework >/dev/null
 echo "XCFramework: apple/HaliteCoreFFI.xcframework"
 
+# The notices for the Rust code in the iOS libraries (the apps show them in Settings → About).
+"$CARGO" run -q -p halite-licences -- --root halite-mobile-ffi \
+  --target aarch64-apple-ios --target aarch64-apple-ios-sim --target x86_64-apple-ios \
+  --out apple/build/licences-rust.json
+
 if [ "${1:-}" = test ]; then
   (cd apple && swift test)
 fi
