@@ -109,8 +109,6 @@ pub struct Merged {
     pub added: usize,
     /// Accounts already here (the same setup key), so not added.
     pub skipped: usize,
-    /// Of those, accounts without a website that took the backup's.
-    pub updated: usize,
 }
 
 /// Why an account couldn't be added.
@@ -266,18 +264,14 @@ impl Accounts {
 
     /// Adds the accounts of `other` (a backup) that aren't here yet (DM13). A duplicate is an
     /// account with the same secret (setup key), whatever its names, so a renamed account
-    /// isn't added twice. Added accounts get new ids. An account already here keeps its own
-    /// website, or takes the backup's when it has none. Returns how many were added, how
-    /// many were already here, and how many of those took a website.
+    /// isn't added twice: it's skipped whole, keeping this phone's names and website. Added
+    /// accounts get new ids, and bring their website. Returns how many were added and how
+    /// many were already here.
     pub fn merge(&mut self, other: &Accounts) -> Merged {
         let mut merged = Merged::default();
         for a in &other.items {
-            if let Some(x) = self.items.iter_mut().find(|x| *x.secret == *a.secret) {
+            if self.items.iter().any(|x| *x.secret == *a.secret) {
                 merged.skipped += 1;
-                if x.website.is_empty() && !a.website.is_empty() {
-                    x.website.clone_from(&a.website);
-                    merged.updated += 1;
-                }
                 continue;
             }
             self.next_id += 1;
@@ -449,16 +443,12 @@ mod tests {
         backup.add_uri("otpauth://totp/Forge:ops?secret=KRSXG5CTMVRXEZLU").unwrap();
         backup.add_uri("otpauth://totp/Bank:me?secret=MFRGGZDFMZTWQ2LK").unwrap();
 
-        assert_eq!(here.merge(&backup), Merged { added: 2, skipped: 1, updated: 0 });
+        assert_eq!(here.merge(&backup), Merged { added: 2, skipped: 1 });
         let titles: Vec<_> = here.items().iter().map(Account::title).collect();
         assert_eq!(titles, ["GitHub", "Forge", "Bank"], "the renamed duplicate keeps this phone's name");
         let ids: Vec<_> = here.items().iter().map(|a| a.id).collect();
         assert_eq!(ids, [1, 2, 3], "new ids, no clash with the backup's");
-        assert_eq!(
-            here.merge(&backup),
-            Merged { added: 0, skipped: 3, updated: 0 },
-            "merging twice adds nothing"
-        );
+        assert_eq!(here.merge(&backup), Merged { added: 0, skipped: 3 }, "merging twice adds nothing");
     }
 
     #[test]
@@ -482,7 +472,7 @@ mod tests {
     }
 
     #[test]
-    fn merging_brings_websites_to_accounts_without_one() {
+    fn merging_skips_accounts_already_here_whole_websites_included() {
         let mut here = Accounts::default();
         let gh = here.add_uri("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP").unwrap();
         let forge = here.add_uri("otpauth://totp/Forge:ops?secret=KRSXG5CTMVRXEZLU").unwrap();
@@ -495,10 +485,10 @@ mod tests {
         backup.set_website(forge_b, "old-forge.example").unwrap();
         backup.set_website(bank_b, "bank.example").unwrap();
 
-        assert_eq!(here.merge(&backup), Merged { added: 1, skipped: 2, updated: 1 });
+        assert_eq!(here.merge(&backup), Merged { added: 1, skipped: 2 });
         let sites: Vec<_> = here.items().iter().map(|i| i.website.as_str()).collect();
-        assert_eq!(sites, ["github.com", "forge.example", "bank.example"], "this phone's own website wins");
+        assert_eq!(sites, ["", "forge.example", "bank.example"], "DM13: already here means skipped whole");
         assert_eq!(here.items()[0].id, gh);
-        assert_eq!(here.merge(&backup), Merged { added: 0, skipped: 3, updated: 0 });
+        assert_eq!(here.merge(&backup), Merged { added: 0, skipped: 3 });
     }
 }

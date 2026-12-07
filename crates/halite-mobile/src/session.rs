@@ -187,7 +187,7 @@ impl OpenVault {
     pub fn merge(&mut self, backup: &Accounts) -> Result<Merged, SessionError> {
         let mut probe = self.accounts.clone();
         let would = probe.merge(backup);
-        if would.added == 0 && would.updated == 0 {
+        if would.added == 0 {
             return Ok(would);
         }
         self.change(|a| Ok(a.merge(backup)))

@@ -113,9 +113,11 @@ pub struct AccountInfo {
     pub account: String,
     /// What to show as the title: the issuer, or the account when there's none.
     pub title: String,
-    /// Where its codes are used, a bare domain (`github.com`), for AutoFill (DM26); empty
-    /// when not set.
+    /// Where its codes are used, for AutoFill (DM26): a bare domain in its ASCII form
+    /// (`github.com`, `xn--bcher-kva.example`), as AutoFill matches it; empty when not set.
     pub website: String,
+    /// The same website as the person reads it (`bücher.example`), for the Website field.
+    pub website_display: String,
 }
 
 /// An account's current code.
@@ -141,8 +143,6 @@ pub struct MergeResult {
     pub added: u32,
     /// Accounts already in the vault (the same setup key), not added again.
     pub already_here: u32,
-    /// Of those, accounts without a website that took the backup's.
-    pub updated: u32,
 }
 
 /// Whether a backup is due.
@@ -168,14 +168,23 @@ pub fn new_data_key() -> Result<Vec<u8>, CoreError> {
     Ok(key.as_bytes().to_vec())
 }
 
-/// The domain a Website field stores for what was typed or pasted (`https://www.GitHub.com/x`
-/// is `github.com`; empty is none), so the form can show it and check it as the person types.
+/// The domain a Website field stores for what was typed or pasted, in its ASCII form
+/// (`https://www.GitHub.com/x` is `github.com`, `bücher.example` is `xn--bcher-kva.example`;
+/// empty is none), so the form can check it as the person types. Show the field as typed,
+/// or [`display_website`] of the result.
 ///
 /// # Errors
 /// [`CoreError::InvalidEdit`] with "Enter a website like github.com.".
 #[uniffi::export]
 pub fn normalise_website(input: String) -> Result<String, CoreError> {
     halite_mobile::website::normalise(&input).map_err(|e| CoreError::InvalidEdit { message: e.to_string() })
+}
+
+/// A stored website as the person reads it (`xn--bcher-kva.example` is `bücher.example`).
+#[must_use]
+#[uniffi::export]
+pub fn display_website(domain: String) -> String {
+    halite_mobile::website::display(&domain)
 }
 
 fn info(a: &halite_mobile::Account) -> AccountInfo {
@@ -185,6 +194,7 @@ fn info(a: &halite_mobile::Account) -> AccountInfo {
         account: a.account.clone(),
         title: a.title().to_owned(),
         website: a.website.clone(),
+        website_display: halite_mobile::website::display(&a.website),
     }
 }
 
@@ -444,11 +454,7 @@ impl Vault {
         let merged = self.with(|v| v.merge(accounts))?;
         held.take();
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-        Ok(MergeResult {
-            added: count(merged.added),
-            already_here: count(merged.skipped),
-            updated: count(merged.updated),
-        })
+        Ok(MergeResult { added: count(merged.added), already_here: count(merged.skipped) })
     }
 
     /// Whether a backup is due.
@@ -560,15 +566,20 @@ mod tests {
         assert_eq!(normalise_website(String::new()).unwrap(), "");
         assert!(matches!(normalise_website("x".into()), Err(CoreError::InvalidEdit { .. })));
 
-        // Saved: it's there after locking and unlocking, and a backup without it gives it back.
-        let file = v.backup(PASS.as_bytes().to_vec()).unwrap();
-        v.set_website(id, String::new()).unwrap();
+        // Any script: stored and matched in ASCII, shown as typed.
+        v.set_website(id, "bücher.example".into()).unwrap();
+        let info = &v.accounts(String::new()).unwrap()[0];
+        assert_eq!(
+            (info.website.as_str(), info.website_display.as_str()),
+            ("xn--bcher-kva.example", "bücher.example")
+        );
+        assert_eq!(v.accounts_for_host("shop.xn--bcher-kva.example".into()).unwrap().len(), 1);
+        assert_eq!(display_website("xn--bcher-kva.example".into()), "bücher.example");
+
+        // Saved: it's there after locking and unlocking.
         v.lock();
         let v = s.open(key).unwrap();
-        assert_eq!(v.accounts(String::new()).unwrap()[0].website, "");
-        let contents = open_backup(file, PASS.as_bytes().to_vec()).unwrap();
-        assert_eq!(v.merge_backup(contents).unwrap(), MergeResult { added: 0, already_here: 1, updated: 1 });
-        assert_eq!(v.accounts(String::new()).unwrap()[0].website, "github.com");
+        assert_eq!(v.accounts(String::new()).unwrap()[0].website, "xn--bcher-kva.example");
     }
 
     #[test]
@@ -612,10 +623,7 @@ mod tests {
         let w = other.create(new_data_key().unwrap(), b"w2".to_vec()).unwrap();
         w.add_link(b"otpauth://totp/GitHub%20Work:me?secret=JBSWY3DPEHPK3PXP".to_vec()).unwrap();
         let contents = open_backup(file, PASS.as_bytes().to_vec()).unwrap();
-        assert_eq!(
-            w.merge_backup(contents.clone()).unwrap(),
-            MergeResult { added: 1, already_here: 1, updated: 0 }
-        );
+        assert_eq!(w.merge_backup(contents.clone()).unwrap(), MergeResult { added: 1, already_here: 1 });
         let titles: Vec<_> = w.accounts(String::new()).unwrap().into_iter().map(|a| a.title).collect();
         assert_eq!(titles, ["GitHub Work", "Forge"]);
         assert!(matches!(w.merge_backup(contents), Err(CoreError::Backup { .. })), "used once");
@@ -637,7 +645,7 @@ mod tests {
         w.lock();
         assert!(matches!(w.merge_backup(contents.clone()), Err(CoreError::Locked { .. })));
         let w = other.open(other_key).unwrap();
-        assert_eq!(w.merge_backup(contents).unwrap(), MergeResult { added: 1, already_here: 0, updated: 0 });
+        assert_eq!(w.merge_backup(contents).unwrap(), MergeResult { added: 1, already_here: 0 });
     }
 
     #[test]

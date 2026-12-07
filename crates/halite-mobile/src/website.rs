@@ -1,5 +1,7 @@
 //! An account's website (DM26): where its codes are used, so the system's AutoFill can
-//! suggest them there. Stored as a bare domain (`github.com`). Codes are suggested only on
+//! suggest them there. Stored as a bare domain in its ASCII form (`github.com`,
+//! `xn--bcher-kva.example` for `bücher.example`: IDNA, UTS 46), and shown in the script it
+//! was typed in ([`display`]). Codes are suggested only on
 //! that domain or its subdomains, never by guessing from the service's name, so a look-alike
 //! domain gets nothing.
 
@@ -20,11 +22,10 @@ impl fmt::Display for InvalidWebsite {
 
 impl std::error::Error for InvalidWebsite {}
 
-/// The domain to store for what the person typed or pasted: lower case, without a scheme,
-/// path, port, sign-in part or a leading `www.`, so `https://www.GitHub.com/login` is
-/// `github.com`. Empty input is an empty website (none).
-///
-/// Only plain ASCII domains for now: a name in another script needs its `xn--` form.
+/// The domain to store for what the person typed or pasted: its ASCII form (IDNA, UTS 46:
+/// lower case, `bücher.example` as `xn--bcher-kva.example`), without a scheme, path, port,
+/// sign-in part or a leading `www.`, so `https://www.GitHub.com/login` is `github.com`.
+/// Empty input is an empty website (none).
 ///
 /// # Errors
 /// [`InvalidWebsite`] when it isn't a domain with at least two parts (`localhost`, an IP
@@ -40,9 +41,17 @@ pub fn normalise(input: &str) -> Result<String, InvalidWebsite> {
     s = s.split(['/', '?', '#']).next().unwrap_or_default();
     s = s.rsplit('@').next().unwrap_or_default();
     s = s.split(':').next().unwrap_or_default();
-    let lower = s.trim_end_matches('.').to_ascii_lowercase();
-    let domain = lower.strip_prefix("www.").unwrap_or(&lower);
+    let ascii = idna::domain_to_ascii(s.trim_end_matches('.')).map_err(|_| InvalidWebsite)?;
+    let domain = ascii.strip_prefix("www.").unwrap_or(&ascii);
     if is_domain(domain) { Ok(domain.to_owned()) } else { Err(InvalidWebsite) }
+}
+
+/// A stored website as the person reads it: `xn--bcher-kva.example` is `bücher.example`.
+/// The AutoFill sheet shows the page's domain as the system passes it instead, so the
+/// system's own look-alike rules apply there.
+#[must_use]
+pub fn display(domain: &str) -> String {
+    idna::domain_to_unicode(domain).0
 }
 
 /// Whether `domain` is already in stored form (what a vault file must hold).
@@ -90,6 +99,10 @@ mod tests {
             ("example.com.", "example.com"),
             ("www.example.org", "example.org"),
             ("xn--bcher-kva.example", "xn--bcher-kva.example"),
+            ("bücher.example", "xn--bcher-kva.example"),
+            ("https://BÜCHER.example/shop", "xn--bcher-kva.example"),
+            ("例え.テスト", "xn--r8jz45g.xn--zckzah"),
+            ("ｇｉｔｈｕｂ．ｃｏｍ", "github.com"),
             ("", ""),
             ("   ", ""),
         ] {
@@ -107,7 +120,6 @@ mod tests {
             "-github.com",
             "github-.com",
             "github..com",
-            "bücher.example",
             "[::1]",
             "https://",
             &format!("{}.com", "a".repeat(64)),
@@ -116,6 +128,13 @@ mod tests {
             assert_eq!(normalise(input), Err(InvalidWebsite), "{input:?}");
         }
         assert_eq!(InvalidWebsite.to_string(), "Enter a website like github.com.");
+    }
+
+    #[test]
+    fn websites_show_in_the_script_they_were_typed_in() {
+        assert_eq!(display("xn--bcher-kva.example"), "bücher.example");
+        assert_eq!(display(&normalise("例え.テスト").unwrap()), "例え.テスト");
+        assert_eq!(display("github.com"), "github.com");
     }
 
     #[test]

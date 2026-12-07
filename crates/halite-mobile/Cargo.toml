@@ -14,6 +14,8 @@ ring.workspace = true
 argon2.workspace = true
 zeroize.workspace = true
 rqrr.workspace = true
+# Websites in any script (UTS 46), stored in their ASCII form.
+idna.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
