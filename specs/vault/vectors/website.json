@@ -41,6 +41,16 @@
       "host": "shop.xn--bcher-kva.example",
       "matches": true,
       "website": "xn--bcher-kva.example"
+    },
+    {
+      "host": "bücher.example",
+      "matches": false,
+      "website": "xn--bcher-kva.example"
+    },
+    {
+      "host": "shop.bücher.example",
+      "matches": false,
+      "website": "xn--bcher-kva.example"
     }
   ],
   "normalise": [
@@ -196,6 +206,52 @@
       "display": "ß.example",
       "input": "xn--zca.example",
       "stored": "xn--zca.example"
+    },
+    {
+      "display": "github.com",
+      "input": "GITHUB.COM",
+      "stored": "github.com"
+    },
+    {
+      "display": "github.com",
+      "input": "HTTPS://WWW.GITHUB.COM/",
+      "stored": "github.com"
+    },
+    {
+      "error": "invalid_website",
+      "input": "אa.example"
+    },
+    {
+      "error": "invalid_website",
+      "input": "aא.example"
+    },
+    {
+      "display": "אב.example",
+      "input": "אב.example",
+      "stored": "xn--4dbc.example"
+    },
+    {
+      "display": "github.com",
+      "input": "　github.com　",
+      "stored": "github.com"
+    },
+    {
+      "display": "github.com",
+      "input": "github.com",
+      "stored": "github.com"
+    },
+    {
+      "display": "github.com",
+      "input": "﻿github.com",
+      "stored": "github.com"
+    },
+    {
+      "error": "invalid_website",
+      "input": "git‍hub.com"
+    },
+    {
+      "error": "invalid_website",
+      "input": "xn--a.example"
     }
   ]
 }

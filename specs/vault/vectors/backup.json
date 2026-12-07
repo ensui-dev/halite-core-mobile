@@ -72,7 +72,7 @@
           "website": "xn--bcher-kva.example"
         }
       ],
-      "fileBase64": "SEFMQgMAAAAAAAEAAwAAAAEAAABQs/WNsXtpJ/4gGcpju5MXJSOo4HbTpqURMUx0gcPytonLqIxxYAGF3qp1Ckcutqd2LHIS89WWflFJE0+Lpcc6l7wAVF9pyr7UyJH8BUysDYH/2C/jnWa8k8DKmlYFv3OKn0oQHMO8V5Wsp4ZDXlBpXf18VMcmdc0zGyKRmRLmFdeNbOcLET6YisnIrIOmgLpNiIiXL/BVxtJI9pmGkHbRRu9ydfa/jXBDKS2HJ77XUxvSZJEnA0VrVXsDiMZq2ho/7zYdDB7WQJ/E4v3mdZ1F+HuKCoqqIPhtaCNIohKJXHdjYBL7kCHPotp7rUI=",
+      "fileBase64": "SEFMQgMAAAAAAAEAAwAAAAEAAACxejt/1UbYHqBVCMqDOviz2ex3qgMp9K3Ne+8ILeMz5RuNcMSTZzEfN8Kfo2jpSa+Kob16IAkOxBeYjKEeRj7VLRZ8ZRVMsQ4b9JoedEEtLEUHC34hsOFvtqbU+UzE+nFoWp+7TOvjX2L4Ju1IPjVJzF2yU9CcC6lSCyBv9vzw9AOE8tx1NarhJoxMJQaqOIiaQv190ovwgDhTeGYmACCTUjlMTd2WVJRYTD6J9/KXaimqIGEP7a1cYCEN6RyOl9bSGlU0FDTiHLBHsHXII6iFvrwopY6yU4a+a7pnVYBshWCHUVtEjpH3vPrOky4=",
       "name": "format 3, the real cost (64 MiB, 3 passes)",
       "passphrase": "correct horse battery staple"
     },
@@ -106,7 +106,7 @@
           "website": "xn--bcher-kva.example"
         }
       ],
-      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAAvEN+VfocZxtFu/YHKyg93IO/PIS3Qo6h6ob8j/z+8hzRd5T2NBkyjK2AS3gPbKH4PiPxoDUUfTbrT7kDO+Qvl5ayxGy/FlHWD/pd3ucPIdNMTQt1x7qa8pVWWWBsZbH+Wtf3YU8C+oPeI2+hCVtqezTUwaaYGX5fEhQCwSpoxpCkej2BleRli5tzr1UGydJuoIoyuD8VwRpmIv/zipi6VXqU6Lwz5rjf8nLgcHeVJUQ5ahveKqRQni9B55eAYkxbECPVh1jF37YCtiJhm3sS94YLFSbiNs4VGGvrvR4ndK1rvFJFlCE+9RMfJyFI=",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
       "name": "format 3, fast parameters",
       "passphrase": "correct horse battery staple"
     },
@@ -140,7 +140,7 @@
           "website": ""
         }
       ],
-      "fileBase64": "SEFMQgIAAAAAAQAAAQAAAAEAAAAW+M6bGB2pYo3tE6vB9UJZYGYpmKRAzthXWtpBljjimJwN58Ibcrmk+7lQHfPKa6jHFoQvtCbCLYRJzwdCVZ8hcjjS9ne+jdavQLmi1yDwpg74Bkgc8hK76IoxVurnHcguS7RDM2HmBPgL/9ittfgHrc9/K6T4gqnM1eY3QWhBnAEHlq/dHuG4genOQeDlfUEUvcKnZN2EhueEhQn/haiuXTivxw9CjxwaI7MCYSCfWnCsi+jLgyH6pf1R+1KB4DdkWI+9AOazTA==",
+      "fileBase64": "SEFMQgIAAAAAAQAAAQAAAAEAAACVwIYhzStX5AdEd5ojRNoy/tjqtEyCEJApwysCkIdxWQupAO2uHcGxns0tZ6R/A0YrtlBhsGXHPtX9YJ5KQ3aFxxzUP4BP8kRCO2WzGynjKUEMQcrYyEdSs1Db/BZ2Y3xED2UX53+edpDE3nlsWNYgPX7U5csWd0Ll3f6lVBU5Z1K6VOa1aPgAeJhSrUUIK1zc7PMljbFJ98w7OHDmwU+XlG2TMBw/4e0qb6gjGaQ3O9QNE3Y5ioQ5G+TdY2+8h/Ak1V4jKOSIVg==",
       "name": "format 2: no websites",
       "passphrase": "correct horse battery staple"
     },
@@ -156,7 +156,7 @@
           "website": ""
         }
       ],
-      "fileBase64": "SEFMQgEAAAAAAQAAAQAAAAEAAACvXpdHNB9krNHTjH7hpsPDJfrsfJRVqCYWQWNerlGfYhEGPvnNui3bbgKtXG/LB4x7O+lYxmvNcee/m9ionqjV7w5Fr/3wj5oDIxguMNjU3i0F+J8=",
+      "fileBase64": "SEFMQgEAAAAAAQAAAQAAAAEAAAC+JcyhQcJHj8jD8yaguImV/RR9S2mEX72qZrtbSZ9ZQluzopNAbgJw7bjbNGbYtW6l0jVwivn7JAC4gUMRlQvO9dxDjEckZdCaA/jxtt5J8BxJjXw=",
       "name": "format 1: no code settings (SHA1, 6 digits, 30 s)",
       "passphrase": "correct horse battery staple"
     },
@@ -190,49 +190,49 @@
           "website": "xn--bcher-kva.example"
         }
       ],
-      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAADSypF2k6Y6tope5AONppMN6guOul5Vp5jz0burpgEIMhUmIXOO7jfOMfal5Ocpd3kFvf71XxPNTxMzOvZF7ZE/9hBJ9/0LpLEyRRcH/XCi2/koZUit/0fUIuhWPc/RFEmpo8beKc2cn4f0sYVg6STHfnWFC8Zmgk79VWCVKRtLLM1hwJuoH+Z7HsXmsTKF5QiMk9alSsW/qau9RQ0JvCa8SXSjLv4u+v/uoqBwFqNXYLKeD7iPPS2f8g3hen6I53isLEP/hraSEaJ90vWEPYU8Kcmg7xlNX5iZkiMGxACf//0COUo/2yHcfArkK1U=",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAAfrBRl25rN2Vr/+NHHFpoRUqf1rONq/BFXqroIqaSJtNDlO794nVXFJNL7iS0sA0WEIOuiPEOUFcNkNmO23pZWW3W55gkM1yPd7cP8x6tCabTfR7KBN5qJ/oKo9i7zDWeQA44qR7XZA7+JLwY4s6FBN8o9TcLQtzk3XpR25Vf5VRzTZabRC23bdSf1H5Xafopf1xtIEfPlplOUNo+Qvb7yh0FGIMEDZrEVfqnLYCsNI/ed/O2FgCo1hQ27XyKxezOXeqdI2nmXsTKp+nFmuQNyVO3XOCML1N5IbDZhejVEbS5OJy709NGgq5UxN48=",
       "name": "a passphrase in UTF-8, not normalised",
       "passphrase": "pässwörd über alles"
     },
     {
       "accounts": [],
-      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAACFs4WDo69dJEgFUWcG8RcRjtqxi3TVsXcanjKnkd9nP0flWzwoDwy9nkfR7ra11HM=",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAADGOVnuKOIJvP/m4zBNmz1t1h1q6UwFTvKOBtFbERLar/iPMgupR4SyXdQ2UgKaovo=",
       "name": "no accounts",
       "passphrase": "correct horse battery staple"
     },
     {
       "error": "wrong_passphrase",
-      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAAvEN+VfocZxtFu/YHKyg93IO/PIS3Qo6h6ob8j/z+8hzRd5T2NBkyjK2AS3gPbKH4PiPxoDUUfTbrT7kDO+Qvl5ayxGy/FlHWD/pd3ucPIdNMTQt1x7qa8pVWWWBsZbH+Wtf3YU8C+oPeI2+hCVtqezTUwaaYGX5fEhQCwSpoxpCkej2BleRli5tzr1UGydJuoIoyuD8VwRpmIv/zipi6VXqU6Lwz5rjf8nLgcHeVJUQ5ahveKqRQni9B55eAYkxbECPVh1jF37YCtiJhm3sS94YLFSbiNs4VGGvrvR4ndK1rvFJFlCE+9RMfJyFI=",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
       "name": "wrong passphrase",
       "passphrase": "wrong horse battery staple"
     },
     {
       "error": "wrong_passphrase",
-      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAACZUOEecV8WI/zGU+sfrb7Np/veAcLnwcYjV7kf11Y6oGrqTuaONS+jBJhTu5oG4xjAa94F1uib+jFjp0zSjWD8qLERwsYPeMqIY9Ae/d9ydKxR4VevrGHsaP2j7IC2VFU8vMhPQtkYD+oTEwPpzPaQFpEaYqMmvmztOkC/F/mq3cmIxsyHCkIoygYgEqOs8+DlbXstPjQxOEVbPv0PXA++lAGJxAk8uI09Aa0qoDZy2tKHqy31MQdrVm7mz7gktMLsWnyxMCK7OC64OG0HjM84BiNNBXmmpa58iUK3QNuHlgKILntyR/m1Kb5vX4=",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAB9W9U4vRTVOzyOY9Qxgi1Q/ecbOU9F/b1ckzyKxdpIt53JSNOmcPjoX5zKBYk8DoJs22W5Dp8j8nb/dxFMm9o+LajNbbPop061XsjQPG1FIZ2nr5p0P0E3SdZ/OXTI0dMQgB6HpWXmSENXDaYcSdiRY6FZF2/QG6BnfU3KI37Fdpocm6Hj51nI7XR1atrjBFSj38H+46khUMPGk0IufvK9KZwXzp/Dr8uo1psxIAwzdb3j9dOLaip8JRqqmMzpG/jDsN/uXcp4DS2SADyT2RTkFXD1/DESobZdG8OIv1LdG58sI7px133/IpiQYko=",
       "name": "the passphrase in another Unicode form (NFD) doesn't open it",
       "passphrase": "päss phrase café"
     },
     {
       "error": "wrong_passphrase",
-      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAAvEN+VfocZxtFu/YHKyg93IO/PIS3Qo6h6ob8j/z+8hzRd5T2NBkyjK2AS3gPbKH4PiPxoDUUfTbrT7kDO+Qvl5ayxGy/FlHWD/pd3ucPIdNMTQt1x7qa8pVWWWBsZbH+Wtf3YU8C+oPeI2+hCVtqezTUwaaYGX5fEhQCwSpoxpCkej2BleRli5tzr1UGydJuoIoyuD8VwRpmIv/zipi6VXqU6Lwz5rjf8nLgcHeVJUQ5ahveKqRQni9B55eAYkxbECPVh1jF37YCtiJhm3sS94YLFSbiNs4VGGvrvR4ndK1rvFJFlCE+9RMfJyFM=",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3g=",
       "name": "a changed ciphertext byte",
       "passphrase": "correct horse battery staple"
     },
     {
       "error": "wrong_passphrase",
-      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAAvEN+VfocZxtFu/IHKyg93IO/PIS3Qo6h6ob8j/z+8hzRd5T2NBkyjK2AS3gPbKH4PiPxoDUUfTbrT7kDO+Qvl5ayxGy/FlHWD/pd3ucPIdNMTQt1x7qa8pVWWWBsZbH+Wtf3YU8C+oPeI2+hCVtqezTUwaaYGX5fEhQCwSpoxpCkej2BleRli5tzr1UGydJuoIoyuD8VwRpmIv/zipi6VXqU6Lwz5rjf8nLgcHeVJUQ5ahveKqRQni9B55eAYkxbECPVh1jF37YCtiJhm3sS94YLFSbiNs4VGGvrvR4ndK1rvFJFlCE+9RMfJyFI=",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAD/42Pi6xIvlDVb9W7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
       "name": "a changed salt byte (authenticated header)",
       "passphrase": "correct horse battery staple"
     },
     {
       "error": "wrong_passphrase",
-      "fileBase64": "SEFMQgMBAAAAAQAAAQAAAAEAAAAvEN+VfocZxtFu/YHKyg93IO/PIS3Qo6h6ob8j/z+8hzRd5T2NBkyjK2AS3gPbKH4PiPxoDUUfTbrT7kDO+Qvl5ayxGy/FlHWD/pd3ucPIdNMTQt1x7qa8pVWWWBsZbH+Wtf3YU8C+oPeI2+hCVtqezTUwaaYGX5fEhQCwSpoxpCkej2BleRli5tzr1UGydJuoIoyuD8VwRpmIv/zipi6VXqU6Lwz5rjf8nLgcHeVJUQ5ahveKqRQni9B55eAYkxbECPVh1jF37YCtiJhm3sS94YLFSbiNs4VGGvrvR4ndK1rvFJFlCE+9RMfJyFI=",
+      "fileBase64": "SEFMQgMBAAAAAQAAAQAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
       "name": "reserved header bytes not zero",
       "passphrase": "correct horse battery staple"
     },
     {
       "error": "wrong_passphrase",
-      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAAvEN+VfocZxtFu/YHKyg93IO/PIQ==",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCg==",
       "name": "too short to hold a nonce and tag",
       "passphrase": "correct horse battery staple"
     },
@@ -256,55 +256,73 @@
     },
     {
       "error": "unsupported_version",
-      "fileBase64": "SEFMQgQAAAAAAQAAAQAAAAEAAAAvEN+VfocZxtFu/YHKyg93IO/PIS3Qo6h6ob8j/z+8hzRd5T2NBkyjK2AS3gPbKH4PiPxoDUUfTbrT7kDO+Qvl5ayxGy/FlHWD/pd3ucPIdNMTQt1x7qa8pVWWWBsZbH+Wtf3YU8C+oPeI2+hCVtqezTUwaaYGX5fEhQCwSpoxpCkej2BleRli5tzr1UGydJuoIoyuD8VwRpmIv/zipi6VXqU6Lwz5rjf8nLgcHeVJUQ5ahveKqRQni9B55eAYkxbECPVh1jF37YCtiJhm3sS94YLFSbiNs4VGGvrvR4ndK1rvFJFlCE+9RMfJyFI=",
+      "fileBase64": "SEFMQgQAAAAAAQAAAQAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
       "name": "format 4, newer than this reader",
       "passphrase": "correct horse battery staple"
     },
     {
       "error": "unsupported_version",
-      "fileBase64": "SEFMQgAAAAAAAQAAAQAAAAEAAAAvEN+VfocZxtFu/YHKyg93IO/PIS3Qo6h6ob8j/z+8hzRd5T2NBkyjK2AS3gPbKH4PiPxoDUUfTbrT7kDO+Qvl5ayxGy/FlHWD/pd3ucPIdNMTQt1x7qa8pVWWWBsZbH+Wtf3YU8C+oPeI2+hCVtqezTUwaaYGX5fEhQCwSpoxpCkej2BleRli5tzr1UGydJuoIoyuD8VwRpmIv/zipi6VXqU6Lwz5rjf8nLgcHeVJUQ5ahveKqRQni9B55eAYkxbECPVh1jF37YCtiJhm3sS94YLFSbiNs4VGGvrvR4ndK1rvFJFlCE+9RMfJyFI=",
+      "fileBase64": "SEFMQgAAAAAAAQAAAQAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
       "name": "format 0",
       "passphrase": "correct horse battery staple"
     },
     {
       "error": "damaged",
-      "fileBase64": "SEFMQgMAAAAAAAgAAQAAAAEAAAAvEN+VfocZxtFu/YHKyg93IO/PIS3Qo6h6ob8j/z+8hzRd5T2NBkyjK2AS3gPbKH4PiPxoDUUfTbrT7kDO+Qvl5ayxGy/FlHWD/pd3ucPIdNMTQt1x7qa8pVWWWBsZbH+Wtf3YU8C+oPeI2+hCVtqezTUwaaYGX5fEhQCwSpoxpCkej2BleRli5tzr1UGydJuoIoyuD8VwRpmIv/zipi6VXqU6Lwz5rjf8nLgcHeVJUQ5ahveKqRQni9B55eAYkxbECPVh1jF37YCtiJhm3sS94YLFSbiNs4VGGvrvR4ndK1rvFJFlCE+9RMfJyFI=",
+      "fileBase64": "SEFMQgMAAAAAAAgAAQAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
       "name": "asks for 512 MiB: refused before deriving any key",
       "passphrase": "correct horse battery staple"
     },
     {
       "error": "damaged",
-      "fileBase64": "SEFMQgMAAAAAAQAACwAAAAEAAAAvEN+VfocZxtFu/YHKyg93IO/PIS3Qo6h6ob8j/z+8hzRd5T2NBkyjK2AS3gPbKH4PiPxoDUUfTbrT7kDO+Qvl5ayxGy/FlHWD/pd3ucPIdNMTQt1x7qa8pVWWWBsZbH+Wtf3YU8C+oPeI2+hCVtqezTUwaaYGX5fEhQCwSpoxpCkej2BleRli5tzr1UGydJuoIoyuD8VwRpmIv/zipi6VXqU6Lwz5rjf8nLgcHeVJUQ5ahveKqRQni9B55eAYkxbECPVh1jF37YCtiJhm3sS94YLFSbiNs4VGGvrvR4ndK1rvFJFlCE+9RMfJyFI=",
+      "fileBase64": "SEFMQgMAAAAAAAgAAQAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
+      "name": "asks for 512 MiB, with a wrong passphrase: still damaged (no key derived)",
+      "passphrase": "wrong horse battery staple"
+    },
+    {
+      "error": "damaged",
+      "fileBase64": "SEFMQgMAAAAHAAAAAQAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
+      "name": "asks for 7 KiB, under Argon2's minimum",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "error": "damaged",
+      "fileBase64": "SEFMQgMAAAAIAAAAAQAAAAIAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
+      "name": "8 KiB with 2 lanes: under 8 x lanes",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "error": "damaged",
+      "fileBase64": "SEFMQgMAAAAAAQAACwAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
       "name": "asks for 11 passes",
       "passphrase": "correct horse battery staple"
     },
     {
       "error": "damaged",
-      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAUAAAAvEN+VfocZxtFu/YHKyg93IO/PIS3Qo6h6ob8j/z+8hzRd5T2NBkyjK2AS3gPbKH4PiPxoDUUfTbrT7kDO+Qvl5ayxGy/FlHWD/pd3ucPIdNMTQt1x7qa8pVWWWBsZbH+Wtf3YU8C+oPeI2+hCVtqezTUwaaYGX5fEhQCwSpoxpCkej2BleRli5tzr1UGydJuoIoyuD8VwRpmIv/zipi6VXqU6Lwz5rjf8nLgcHeVJUQ5ahveKqRQni9B55eAYkxbECPVh1jF37YCtiJhm3sS94YLFSbiNs4VGGvrvR4ndK1rvFJFlCE+9RMfJyFI=",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAUAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
       "name": "asks for 5 lanes",
       "passphrase": "correct horse battery staple"
     },
     {
       "error": "damaged",
-      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAB/1olI3pTgXoGCJ0wc74NN0cYmlamyfBYPmnZBJn/3D2XqAjAiz1TUVi14ILfnoKsTiAekxs3LqODG8PaC63hDHXu+Q929lykdRjiT/32v2ZnYTaxGGNfIxJjKY8Sq4JJkdahgdivq6lGk/FN7MsxLUVJlDfEl3X55oWKK3W05Fe4rzuPKDCgqu2XbOQFfxMFKtxGAEV2D3PSEKc9sjrCTyJQrpoEvrcs6hADQTmNeB7kcynuiMSVyoFHi+1hzzF+yyDqyYLMfYs2wqayuGe10pznE9TilbVO5DAvJXuYQC69uJ65ZMoRFDkKsbUWv",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAAkRiRXnJKe/6Zuhq3bfovlx97HkJscGu3m0XUSCxSs2kpvA/eCtCsoUDNSCDDL2TVepbuh2ZxxkhG7IvI2QDFocxWI1057r6WEzcu9LGOyRMxgq/ieaJqfEdvEjv1LaOhHCL9i9egEVCaoT0UVaHMqMT0CD82H0PQUTrV/tJKoQUQT3SXH9WAa13gqq3QDDy12FTtYUQBo/Pz1LDHRvsE85JbDZ9BrT0ShduqDbRbVW5e9j6mcaih0AAJtH2DDgxH87ovDgDHdEUyaTgsHlU0wm9M1dSUTgZxzpL9KlgYjeaPEetcHQWwd4uedoV4L",
       "name": "opens, but a byte after the last account",
       "passphrase": "correct horse battery staple"
     },
     {
       "error": "damaged",
-      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAADbojn0edOyklUnnYs2WEMyKJhqFfR0/8nzbAU++165cLNL9e+mInH+r+j21fU5MBvU4uxKkUedoSTgav988mqT0R2cfGqoUxAmsgJNI0tzCvuTESvlwlhmLIvkWfPHMnBHMrMg7Vvdb9N80ZgIRq1XTDOGyXn4Lcn5cFlzE4ykadRDAm4xgedTvfZmS7MgIe4Lw6jlaEAPwk7DADuncsO/QRQF9bsr/Ee9H7o0uXvygrhfsO5DWOhKuD44laRfJAeSox1pZHFy9qY2INocSsqANevniBCiIoVHF30S1vdDNRD+MC0GBiPMJKVlHTIg00u9GQN2d/Ad+Cn4Cwv7qtOZGkELN02OujdKO6F/gjKnkQNaM+v8bjLvPwRAwu1n7o6kNNyCdWTPcI/8nXI=",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAD19prTM2iRJhC3lHZoGa2lGMaJKApVISxl8kkb3UL6cqA5dyrUHNSAEQyVpSwFHffHcCsApmgRC9wayJI+Xms6SzMSaPt5YCmzqtlUpQWVVnxdZFLEK6xVfzQRPilYSp3A8AggV5xUBMBz3J++jmS7AEVNcatwJOp60FDH8HdEI7/9M6C+H3gIHMBXf+3PCZFK/ijmVYYIZ/kUPLZMFVH+SPt33HBuHlt0FaBb8YdqzRmU6aOGsHOCPX6w3gJnhrsrl9jVDB37+B1p4psOhr/pd94qqMH1oHTNan2gCHmdgHT4l8kqpWM8wzGF7k/UNeDxp/JPz3mDRRTO02jlGXoCw9wGw/SK6yvLOC+CEJiZS0g4aIZXkUP6VSthoA2hlgR/psMArHXtqrRlDPY=",
       "name": "opens, but the same account twice",
       "passphrase": "correct horse battery staple"
     },
     {
       "error": "damaged",
-      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAABZ8FGoo4/PrOx3WzcxiGH2dkiYcj/YUzRGYvsTFqAEu92Bop5hXpJ2srOj+WsnW4868/zJJw9xyDkyNZlBgJUn5rrCqjuxieCaO/4yONngsYI=",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAACpj2KVxpQyENJ58joqQRVctjv4t207R2YFbttWSLj+0x+nr1BjpGWseIZ9oYYtPMDoDUcp5OQFXm+/ZO8p6rQ2Xse98HkjirzSYx19K3XTOeU=",
       "name": "opens, but a website not in stored form",
       "passphrase": "correct horse battery staple"
     },
     {
       "error": "damaged",
-      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAADnOgGZgso/CIxaWlS0MRWMYBFOxH9TK75xcsR+EVdZhiuve3/Fr6krYshvx7pmimSNacP22AfvsAf6YCT/6WRP1eND9hObzwqAsX5NPvyk3yRbZpoBdk2DOA==",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAACgyNnoGWs7cIHnvGZjC5bysE5OkC0o7nz3dltkfhTukRtNKk8uF2zvo22S6eFFlWptGjCDHBvFbnVkoB5hAw0Q0DHVzk3E9DBcCyIoF9ePmGwHdZees5I/ZA==",
       "name": "opens, but 7-digit codes",
       "passphrase": "correct horse battery staple"
     }

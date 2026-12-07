@@ -11,6 +11,15 @@ report the difference.
 
 Byte order is little-endian unless a section says otherwise. "Bytes" are octets; text is UTF-8.
 
+**Whitespace** has two meanings here, and neither is JavaScript's `\s` or `trim()`:
+- **Unicode whitespace**: the Unicode `White_Space` property (U+0009–U+000D, U+0020, U+0085,
+  U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000). It includes U+0085 and
+  excludes U+FEFF (JavaScript's `trim()` does the opposite). Rust's `str::trim` uses it.
+- **ASCII whitespace**: U+0020 space, U+0009 tab, U+000A line feed, U+000C form feed, U+000D
+  carriage return. Not U+000B.
+
+"Trim" means removing Unicode whitespace from both ends.
+
 ## 1. Error codes
 
 Each refusal has a stable code. Apps map codes to their own copy; the vectors also carry the phone
@@ -45,6 +54,9 @@ apps' sentence as `message`, for reference only.
 
 The **associated data** is bytes 0 to 35 (magic through salt), so no header field can be changed
 without failing decryption.
+
+This layout and associated data are the same in formats 1, 2 and 3; only the contents inside the
+ciphertext differ (§3).
 
 ### 2.2 Writing
 
@@ -113,10 +125,11 @@ would give wrong codes.
 
 ### 4.1 Shape
 
-1. Trim leading and trailing whitespace.
+1. Trim the link (Unicode whitespace; a leading U+FEFF stays, so the link is `not_otpauth`).
 2. The first 10 characters must be `otpauth://`, in any case; otherwise `not_otpauth`.
 3. Then `<type>/<label>[?<query>]`. No `/` after the type: `malformed`.
-4. Type `hotp` (any case): `hotp`. Type other than `totp`: `not_otpauth`.
+4. Type `hotp` (ASCII case-insensitive): `hotp`. Type other than `totp` (ASCII
+   case-insensitive): `not_otpauth`.
 
 ### 4.2 Percent-decoding
 
@@ -132,27 +145,41 @@ Parameter names aren't decoded and are matched case-insensitively.
 
 Split the decoded label at its **first** `:`. Before it is the label's issuer, after it the
 account; with no `:`, the whole label is the account and there is no label issuer. Trim both
-(Unicode whitespace). `x:y:z` is issuer `x`, account `y:z`.
+(Unicode whitespace, so U+3000 and U+0085 go, U+FEFF stays). `x:y:z` is issuer `x`, account
+`y:z`.
 
 ### 4.4 Parameters
 
 Split the query at `&`, skip empty pieces, split each at its first `=` (a piece without `=` has
-an empty value). Later occurrences replace earlier ones.
+an empty value). Take the pieces **in query order**, each one fully: percent-decode its value,
+then check it. The first piece that fails ends parsing with its error, even if a later piece of
+the same name would be fine (`digits=7&digits=6` is `unsupported_digits`; `secret=%ZZ&secret=…`
+is `malformed`). Among pieces that pass, a later one replaces an earlier one (`digits=6&digits=8`
+gives 8). The secret is decoded only at the end, so `secret=NOT*BASE32&secret=<good>` is accepted
+with the good one.
 
 | Name | Accepted values | Otherwise |
 | --- | --- | --- |
-| `secret` | Base32 (below), decoding to at least 10 bytes | `bad_secret` |
-| `issuer` | Any text, trimmed | |
+| `secret` | Base32 (below), decoding to 10 to 256 bytes | `bad_secret` |
+| `issuer` | Any text, trimmed | `malformed` if the chosen issuer is over 1024 bytes (below) |
 | `algorithm` | `SHA1`, `SHA256`, `SHA512`, any case. Default SHA1. | `unsupported_algorithm` |
 | `digits` | `6` or `8`, exactly. Default 6. | `unsupported_digits` |
 | `period` | `30` or `60`, exactly. Default 30. | `unsupported_period` |
 
-Other parameters (`image`, `counter`…) are ignored. Which error is reported: the label's
-decoding first; then the parameters in query order, where the first one that won't decode or has
-an unsupported value decides; then a missing or bad secret; then an empty account (`malformed`).
+Other parameters (`image`, `counter`…) are ignored, but their values must still percent-decode.
 
-**Base32** (RFC 4648 alphabet `A–Z2–7`): ignore ASCII whitespace and `=` anywhere, accept lower
-case, refuse any other character. Decode 5 bits per character; leftover bits at the end are
+**Which error is reported**, in this order:
+1. §4.1: `not_otpauth`, a missing `/` after the type (`malformed`), `hotp`, a type that isn't
+   `totp` (`not_otpauth`);
+2. the label's percent-decoding (`malformed`);
+3. the query pieces in order, as above;
+4. a missing, undecodable, too short or too long secret (`bad_secret`);
+5. an empty account (`malformed`);
+6. the chosen issuer or the account over 1024 bytes (`malformed`). These are the contents' limits
+   (§3), refused here so a link never makes a vault that can't be saved.
+
+**Base32** (RFC 4648 alphabet `A–Z2–7`): ignore ASCII whitespace (see the top: not U+000B, U+0085
+or U+3000) and `=` anywhere, accept lower case, refuse any other character. Decode 5 bits per character; leftover bits at the end are
 dropped. A missing secret is `bad_secret`.
 
 **Issuer:** a non-empty `issuer` parameter wins over the label's issuer; an empty one is ignored.
@@ -182,13 +209,18 @@ An account's optional website, stored as a bare ASCII domain so AutoFill can mat
 
 ### 6.1 Normalising input
 
-1. Trim whitespace. Empty input means no website (stored as empty).
+1. Trim (Unicode whitespace). Empty input means no website (stored as empty).
 2. Drop everything up to and including `://`, if present.
 3. Cut at the first `/`, `?` or `#`.
 4. Keep what follows the last `@`.
 5. Cut at the first `:`.
-6. Remove trailing dots, then convert to ASCII with IDNA (UTS 46, non-transitional processing,
-   as WHATWG URLs do: `Straße.de` becomes `xn--strae-oqa.de`). Failure: `invalid_website`.
+6. Remove trailing dots, then apply UTS 46 ToASCII as WHATWG URL's "domain to ASCII" does with
+   beStrict false: CheckHyphens false, CheckBidi true, CheckJoiners true, UseSTD3ASCIIRules
+   false, Transitional_Processing false, VerifyDnsLength false (step 8 checks lengths). The
+   UTS 46 mapping does the lower-casing (`GITHUB.COM` is `github.com`), maps full-width
+   characters (`ｇｉｔｈｕｂ．ｃｏｍ`), drops ignored code points such as U+FEFF, and keeps `ß`
+   (`Straße.de` is `xn--strae-oqa.de`). Any UTS 46 error (a bidi or joiner failure, an invalid
+   Punycode label): `invalid_website`.
 7. Remove one leading `www.`.
 8. The result must be a domain: at most 253 bytes, at least two labels, each 1 to 63 of `a–z`,
    `0–9`, `-`, not starting or ending with `-`, and the last label not all digits (so no IP
@@ -199,8 +231,10 @@ An account's optional website, stored as a bare ASCII domain so AutoFill can mat
 
 ### 6.2 Matching a page
 
-A stored website matches a page host when the host, trimmed, without trailing dots and lower-cased,
-equals it or ends with `.` followed by it. An empty website matches nothing. `github.com` matches
+A stored website matches a page host when the host, trimmed, without trailing dots and with ASCII
+letters lower-cased, equals it or ends with `.` followed by it. The host must already be in ASCII
+(Punycode) form, as browsers and AutoFill give it; a Unicode host isn't converted and doesn't
+match (`bücher.example` doesn't match `xn--bcher-kva.example`). An empty website matches nothing. `github.com` matches
 `gist.github.com`, not `github.com.evil.example` or `notgithub.com`.
 
 ## 7. Merging a backup into a vault (DM13)

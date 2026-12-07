@@ -240,6 +240,21 @@ fn make_backup() -> Value {
     let mut greedy = good.clone();
     greedy[8..12].copy_from_slice(&(512 * 1024u32).to_le_bytes());
     fail("asks for 512 MiB: refused before deriving any key", greedy, PASS, "damaged");
+    let mut greedy_wrong = good.clone();
+    greedy_wrong[8..12].copy_from_slice(&(512 * 1024u32).to_le_bytes());
+    fail(
+        "asks for 512 MiB, with a wrong passphrase: still damaged (no key derived)",
+        greedy_wrong,
+        "wrong horse battery staple",
+        "damaged",
+    );
+    let mut tiny = good.clone();
+    tiny[8..12].copy_from_slice(&7u32.to_le_bytes());
+    fail("asks for 7 KiB, under Argon2's minimum", tiny, PASS, "damaged");
+    let mut short_m = good.clone();
+    short_m[8..12].copy_from_slice(&8u32.to_le_bytes());
+    short_m[16..20].copy_from_slice(&2u32.to_le_bytes());
+    fail("8 KiB with 2 lanes: under 8 x lanes", short_m, PASS, "damaged");
     let mut passes = good.clone();
     passes[12..16].copy_from_slice(&11u32.to_le_bytes());
     fail("asks for 11 passes", passes, PASS, "damaged");
@@ -377,6 +392,44 @@ const OTPAUTH_INPUTS: &[&str] = &[
     "otpauth://totp/é?secret=ÿ",
 ];
 
+/// The fixed inputs, plus whitespace and length-limit cases built in code.
+fn otpauth_inputs() -> Vec<String> {
+    const S: &str = "JBSWY3DPEHPK3PXP";
+    let mut v: Vec<String> = OTPAUTH_INPUTS.iter().map(|s| (*s).to_owned()).collect();
+    let base = format!("otpauth://totp/x?secret={S}");
+    let name = |n: usize| "a".repeat(n);
+    let secret = |bytes: usize| "A".repeat((bytes * 8).div_ceil(5));
+    v.extend([
+        // Trimming the whole link: Unicode White_Space (U+0085 and U+3000 yes, U+FEFF no).
+        format!("\u{85}{base}\u{85}"),
+        format!("\u{3000}{base}\u{3000}"),
+        format!("\u{feff}{base}"),
+        // Trimming the label's parts after decoding (U+3000, U+0085; U+FEFF is kept).
+        format!("otpauth://totp/%E3%80%80Name%C2%85:%C2%85acct%E3%80%80?secret={S}"),
+        format!("otpauth://totp/%EF%BB%BFName:acct?secret={S}"),
+        // Inside a secret: ASCII whitespace is skipped (space, tab, LF, FF, CR), nothing else.
+        "otpauth://totp/x?secret=JBSW%20Y3DP%09EHPK%0A3PXP%0C%0D".to_owned(),
+        "otpauth://totp/x?secret=JBSWY3DP%0BEHPK3PXP".to_owned(),
+        "otpauth://totp/x?secret=JBSWY3DP%E3%80%80EHPK3PXP".to_owned(),
+        "otpauth://totp/x?secret=JBSWY3DP%C2%85EHPK3PXP".to_owned(),
+        // Duplicate parameters: each is checked in order; among good ones, the last wins.
+        format!("{base}&digits=7&digits=6"),
+        format!("{base}&digits=6&digits=8"),
+        format!("otpauth://totp/x?secret=%ZZ&secret={S}"),
+        format!("otpauth://totp/x?secret=NOT*BASE32&secret={S}"),
+        // Limits: names up to 1024 bytes, the decoded secret up to 256 bytes.
+        format!("otpauth://totp/{}?secret={S}", name(1024)),
+        format!("otpauth://totp/{}?secret={S}", name(1025)),
+        format!("{base}&issuer={}", name(1024)),
+        format!("{base}&issuer={}", name(1025)),
+        format!("otpauth://totp/{}:x?secret={S}", name(1025)),
+        format!("otpauth://totp/x?secret={}", secret(255)),
+        format!("otpauth://totp/x?secret={}", secret(256)),
+        format!("otpauth://totp/x?secret={}", secret(257)),
+    ]);
+    v
+}
+
 fn otpauth_case(uri: &str) -> Value {
     match otpauth::parse(uri) {
         Ok(a) => json!({ "uri": uri, "issuer": a.issuer, "account": a.account, "secretHex": hex(&a.secret),
@@ -406,7 +459,7 @@ fn make_otpauth() -> Value {
     json!({
         "format": FORMAT,
         "about": "Reading otpauth:// setup links (spec §4). On success: issuer, account, the decoded secret, code settings. On refusal: a stable error code; message is the phone apps' sentence, for reference. duplicates: adding links one after another to one list, starting with the first (spec §4.5).",
-        "parse": OTPAUTH_INPUTS.iter().map(|u| otpauth_case(u)).collect::<Vec<_>>(),
+        "parse": otpauth_inputs().iter().map(|u| otpauth_case(u)).collect::<Vec<_>>(),
         "duplicates": { "start": [first], "then": duplicates },
     })
 }
@@ -525,6 +578,16 @@ const WEBSITE_INPUTS: &[&str] = &[
     "a_b.example",
     "Straße.de",
     "xn--zca.example",
+    "GITHUB.COM",
+    "HTTPS://WWW.GITHUB.COM/",
+    "\u{5d0}a.example",
+    "a\u{5d0}.example",
+    "\u{5d0}\u{5d1}.example",
+    "\u{3000}github.com\u{3000}",
+    "\u{85}github.com",
+    "\u{feff}github.com",
+    "git\u{200d}hub.com",
+    "xn--a.example",
 ];
 
 fn make_website() -> Value {
@@ -544,6 +607,8 @@ fn make_website() -> Value {
         ("github.com", "com"),
         ("", "github.com"),
         ("xn--bcher-kva.example", "shop.xn--bcher-kva.example"),
+        ("xn--bcher-kva.example", "bücher.example"),
+        ("xn--bcher-kva.example", "shop.bücher.example"),
     ]
     .iter()
     .map(|(w, h)| json!({ "website": w, "host": h, "matches": website::matches(w, h) }))
