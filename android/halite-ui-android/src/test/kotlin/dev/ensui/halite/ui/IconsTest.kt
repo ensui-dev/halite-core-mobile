@@ -18,6 +18,24 @@ class IconsTest {
         }
     }
 
+    @Test fun theStatusSetComesInBothWeightsAndOfflineInBold() {
+        val status = listOf(
+            HaliteIcons.CheckCircle, HaliteIcons.CheckCircleFill, HaliteIcons.XDiamond, HaliteIcons.XDiamondFill,
+            HaliteIcons.Question, HaliteIcons.QuestionFill, HaliteIcons.Warning, HaliteIcons.WarningFill,
+            HaliteIcons.Clock, HaliteIcons.ClockFill, HaliteIcons.CircleHalf, HaliteIcons.CircleHalfFill,
+            HaliteIcons.MinusSquare, HaliteIcons.MinusSquareFill, HaliteIcons.Circle, HaliteIcons.CircleFill,
+            HaliteIcons.CircleBold, HaliteIcons.Info, HaliteIcons.InfoFill,
+        )
+        assertEquals(19, status.map { it.name }.distinct().size)
+    }
+
+    @Test fun xDiamondsFillKnocksTheCrossOut() {
+        val path = HaliteIcons.XDiamondFill.root.first() as androidx.compose.ui.graphics.vector.VectorPath
+        assertEquals(androidx.compose.ui.graphics.PathFillType.EvenOdd, path.pathFillType)
+        val svg = File("../../design/icons/halite/regular/x-diamond.svg").readText()
+        assertTrue("x-circle's own cross, unscaled", svg.contains("L128,116.69") && svg.contains("A8,8,0,0,1,"))
+    }
+
     @Test fun onlyBackIsMirroredRightToLeft() {
         assertTrue(HaliteIcons.ArrowLeft.autoMirror)
         assertFalse(HaliteIcons.Lock.autoMirror)
