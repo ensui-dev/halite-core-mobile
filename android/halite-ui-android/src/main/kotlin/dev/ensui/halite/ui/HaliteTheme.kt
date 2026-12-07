@@ -21,12 +21,13 @@ private val type = haliteType()
 private val shapes = haliteShapes()
 
 /**
- * The suite's theme for [app]: light or dark from the system, high contrast from the person's
- * contrast setting; the type scale (system font, D15) and shapes (D17) from the tokens.
+ * The suite's theme for [app]: light or dark from the system unless the app's Appearance setting
+ * says otherwise ([dark]; D3: the system by default), high contrast from the person's contrast
+ * setting; the type scale (system font, D15) and shapes (D17) from the tokens.
  */
 @Composable
-fun HaliteTheme(app: HaliteApp, content: @Composable () -> Unit) {
-    val mode = haliteMode(isSystemInDarkTheme(), highContrast())
+fun HaliteTheme(app: HaliteApp, dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    val mode = haliteMode(dark, highContrast())
     CompositionLocalProvider(LocalHaliteColors provides haliteColors(app, mode), LocalHaliteType provides type) {
         MaterialTheme(colorScheme = haliteColorScheme(app, mode), typography = typography, shapes = shapes, content = content)
     }
