@@ -17,8 +17,9 @@ this core as a package (an AAR from GitHub Packages, an XCFramework release asse
 | `android/halite-licences-gradle` | Gradle plugin `dev.ensui.halite.licences`: the notices for an app's Java and Kotlin libraries (below). |
 | `licences/texts/` | Standard SPDX licence texts, for packages that publish no licence file (both tools). |
 | `android/` | Gradle project for the AARs `halite-core-android` (bindings + `libhalite_mobile_ffi.so`) and `halite-ui-android` (the suite's Compose theme), with their tests. |
-| `design/icons/phosphor/` | The vendored Phosphor icons (MIT) the apps use; `scripts/gen-icons.py` turns them into Compose icons and the "Icons" notices. |
-| `design/tokens/` | A copy of the approved design tokens (`SOURCE` names the design commit); `scripts/gen-ui-tokens.py` generates the theme's colours from them. |
+| `apple/` | Swift package: `HaliteCore` (bindings + `HaliteCoreFFI.xcframework`, built by `scripts/build-apple.sh`) and `HaliteUI` (the suite's SwiftUI colours, type, radii, motion, icons and Licences screens; no dependency on the core), with their tests. |
+| `design/icons/phosphor/` | The vendored Phosphor icons (MIT) the apps use; `scripts/gen-icons.py` turns them into Compose and SwiftUI icons (`scripts/svgpath.py` normalises the paths for Swift) and the "Icons" notices. |
+| `design/tokens/` | A copy of the approved design tokens (`SOURCE` names the design commit); `scripts/gen-ui-tokens.py` generates both themes from them (Kotlin and Swift). |
 | `scripts/` | `build-android.sh` (the .so files, the bindings, the AAR). |
 | `fuzz/` | Fuzz targets for the vault, backup, otpauth and QR parsers. |
 | `legacy/` | The frozen Slint app and the phase-0 prototypes: reference only, not built. |

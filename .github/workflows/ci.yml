@@ -78,11 +78,11 @@ jobs:
           TC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export CC_aarch64_linux_android="$TC/aarch64-linux-android30-clang" AR_aarch64_linux_android="$TC/llvm-ar"
           cargo clippy -p halite-mobile -p halite-mobile-net -p halite-mobile-ffi --lib --target aarch64-linux-android --locked -- -D warnings
-      - name: The Compose theme matches the design tokens and the vendored icons
+      - name: The Compose and SwiftUI themes match the design tokens and the vendored icons
         run: |
           python3 scripts/gen-ui-tokens.py
           python3 scripts/gen-icons.py
-          git diff --exit-code -- android/halite-ui-android/src/main
+          git diff --exit-code -- android/halite-ui-android/src/main apple/Sources/HaliteUI
       - name: Kotlin bindings, the theme, their tests and the AARs
         run: scripts/build-android.sh --release test
       - name: Keep the AAR
