@@ -139,6 +139,34 @@ final class NoticesTests: XCTestCase {
 }
 
 /// A file in the repository, from this test file's place in it.
+final class SwipeTintTests: XCTestCase {
+    /// Pattern 1's swipe rule: the system's white label on a swipe tint reaches 4.5:1 in every
+    /// app and theme, for actions and destructive ones.
+    func testSwipeTintsKeepTheWhiteLabelReadable() {
+        for app in HaliteApp.allCases {
+            for mode in HaliteMode.allCases {
+                let colors = HaliteColors.of(app, mode)
+                for kind in [HaliteSwipeKind.primary, .danger] {
+                    let ratio = contrast(.white, colors.swipeTint(kind, dark: mode.isDark))
+                    XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(app) \(mode) \(kind)")
+                }
+            }
+        }
+        XCTAssertTrue(HaliteMode.darkHC.isDark)
+        XCTAssertFalse(HaliteMode.lightHC.isDark)
+    }
+}
+
+/// WCAG contrast ratio of two colours.
+private func contrast(_ a: Color, _ b: Color) -> Double {
+    func luminance(_ c: Color) -> Double {
+        let r = c.resolve(in: EnvironmentValues())
+        return 0.2126 * Double(r.linearRed) + 0.7152 * Double(r.linearGreen) + 0.0722 * Double(r.linearBlue)
+    }
+    let (x, y) = (luminance(a), luminance(b))
+    return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+}
+
 private func repo(_ path: String) -> URL {
     URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(path)

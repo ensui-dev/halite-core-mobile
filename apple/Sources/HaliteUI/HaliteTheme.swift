@@ -22,9 +22,11 @@ struct HaliteThemeModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let isDark = dark ?? (scheme == .dark)
-        let colors = HaliteColors.of(app, HaliteMode(dark: isDark, highContrast: contrast == .increased))
+        let mode = HaliteMode(dark: isDark, highContrast: contrast == .increased)
+        let colors = HaliteColors.of(app, mode)
         content
             .environment(\.haliteColors, colors)
+            .environment(\.haliteMode, mode)
             .tint(colors.actionPrimary)
             .preferredColorScheme(dark.map { $0 ? .dark : .light })
     }
