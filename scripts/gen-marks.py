@@ -10,6 +10,11 @@ the design repository's mark sources; design/marks/SOURCE names the commit) and 
   drawable/ic_launcher_monochrome.xml    the themed-icon layer
   drawable/ic_notification.xml           the 24 dp notification small icon (alpha only)
   mipmap-anydpi/ic_launcher.xml          the adaptive icon tying them together
+and, when <app>-{background,foreground}-dark.svg exist, the in-app mark for a dark theme:
+  values/mark_colors.xml                 mark_background_dark (the dark tile)
+  drawable/mark_foreground_dark.xml      the dark mark (108-unit canvas)
+These are separate names, not -night resources: the launcher icon has no dark variant on
+Android, and -night qualifiers would hand the dark pair to the launcher too.
 Generic on purpose: the designer's final marks drop in as new SVGs, nothing else changes.
 Each SVG is one flat shape (a <rect> or <path> with a fill), which is all the marks use.
 """
@@ -82,6 +87,15 @@ def main():
         '    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />\n'
         "</adaptive-icon>\n",
     }
+    if os.path.exists(svg("background-dark")) and os.path.exists(svg("foreground-dark")):
+        _, dark = shapes(svg("background-dark"))
+        if len(dark) != 1:
+            raise SystemExit("the dark background must be one flat tile")
+        files["values/mark_colors.xml"] = (
+            '<?xml version="1.0" encoding="utf-8"?>\n' + head("background-dark") + "\n"
+            f'<resources>\n    <color name="mark_background_dark">{dark[0][1].upper()}</color>\n</resources>\n'
+        )
+        files["drawable/mark_foreground_dark.xml"] = vector(svg("foreground-dark"), header=head("foreground-dark"))
     for rel, text in files.items():
         path = os.path.join(res, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)
