@@ -568,6 +568,17 @@ impl Vault {
         self.with(|v| v.backup_done())
     }
 
+    /// Re-reads the vault if another process saved it since (on iOS, the AutoFill extension
+    /// and the app share it): call when the app comes to the foreground. Ids of unchanged or
+    /// renamed accounts stay the same. Returns whether anything changed, so the list refreshes.
+    /// Changes (add, edit, website, delete, merge) already re-read first by themselves.
+    ///
+    /// # Errors
+    /// [`CoreError::Locked`]; or the vault was deleted or replaced meanwhile: lock then.
+    pub fn reload_if_changed(&self) -> Result<bool, CoreError> {
+        self.with(OpenVault::reload_if_changed)
+    }
+
     /// Locks: the data key and the accounts are wiped from memory.
     pub fn lock(&self) {
         *lock(&self.inner) = None;
@@ -618,6 +629,22 @@ mod tests {
         let v = s.open(key).unwrap();
         assert_eq!(v.accounts("git".into()).unwrap().len(), 1);
         assert!(matches!(s.open(new_data_key().unwrap()), Err(CoreError::WrongKeyOrDamaged { .. })));
+    }
+
+    #[test]
+    fn the_app_sees_what_its_autofill_extension_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = new_data_key().unwrap();
+        let app = store(&dir).create(key.clone(), b"w".to_vec()).unwrap();
+        let id = app.add_link(LINK.as_bytes().to_vec()).unwrap();
+        let ext = store(&dir).open(key).unwrap();
+        assert!(!app.reload_if_changed().unwrap());
+        ext.set_website(id, "github.com".into()).unwrap();
+        assert!(app.reload_if_changed().unwrap());
+        assert_eq!(app.accounts(String::new()).unwrap()[0].website, "github.com");
+        assert_eq!(app.accounts(String::new()).unwrap()[0].id, id);
+        app.lock();
+        assert!(matches!(app.reload_if_changed(), Err(CoreError::Locked { .. })));
     }
 
     #[test]
