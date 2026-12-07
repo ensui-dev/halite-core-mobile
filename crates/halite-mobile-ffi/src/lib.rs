@@ -145,6 +145,18 @@ pub struct MergeResult {
     pub already_here: u32,
 }
 
+/// A backup compared with this phone ([`Vault::check_backup`]).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BackupCheck {
+    /// How many accounts the backup holds.
+    pub in_backup: u32,
+    /// How many accounts this phone has.
+    pub on_phone: u32,
+    /// The ids of this phone's accounts that aren't in the backup ("3 accounts on this phone
+    /// aren't in it."); empty when it has them all.
+    pub missing: Vec<u64>,
+}
+
 /// What a scanned camera frame held ([`Vault::scan_frame`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum ScanResult {
@@ -501,6 +513,26 @@ impl Vault {
         Ok(MergeResult { added: count(merged.added), already_here: count(merged.skipped) })
     }
 
+    /// "Check backup file" (DM29, vault.md §7a): compares a backup opened with
+    /// [`open_backup`] with this phone's accounts, by setup key as when merging (DM13), and
+    /// changes nothing. The backup stays usable (for [`Vault::merge_backup`] too).
+    ///
+    /// # Errors
+    /// [`CoreError::Backup`] if this backup was already merged, or [`CoreError::Locked`].
+    pub fn check_backup(&self, backup: Arc<BackupContents>) -> Result<BackupCheck, CoreError> {
+        let held = lock(&backup.accounts);
+        let accounts = held.as_ref().ok_or_else(already_restored)?;
+        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        self.with(|v| {
+            let here = v.accounts();
+            Ok(BackupCheck {
+                in_backup: count(accounts.items().len()),
+                on_phone: count(here.items().len()),
+                missing: here.missing_from(accounts),
+            })
+        })
+    }
+
     /// Whether a backup is due.
     ///
     /// # Errors
@@ -671,6 +703,36 @@ mod tests {
         let titles: Vec<_> = w.accounts(String::new()).unwrap().into_iter().map(|a| a.title).collect();
         assert_eq!(titles, ["GitHub Work", "Forge"]);
         assert!(matches!(w.merge_backup(contents), Err(CoreError::Backup { .. })), "used once");
+    }
+
+    #[test]
+    fn checking_a_backup_names_the_accounts_it_lacks_and_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = store(&dir).create(new_data_key().unwrap(), b"w".to_vec()).unwrap();
+        v.add_link(LINK.as_bytes().to_vec()).unwrap();
+        let file = v.backup(PASS.as_bytes().to_vec()).unwrap();
+        // After the backup: GitHub renamed (the same setup key, so still in it), and two new.
+        let github = v.accounts(String::new()).unwrap()[0].id;
+        v.edit(github, "GitHub Work".into(), "me".into()).unwrap();
+        let forge = v.add_link(b"otpauth://totp/Forge:ops?secret=KRSXG5CTMVRXEZLU".to_vec()).unwrap();
+        let cloud = v.add_link(b"otpauth://totp/Cloud:me?secret=MFRGGZDFMZTWQ2LK".to_vec()).unwrap();
+        let contents = open_backup(file, PASS.as_bytes().to_vec()).unwrap();
+
+        let check = v.check_backup(contents.clone()).unwrap();
+        assert_eq!(check, BackupCheck { in_backup: 1, on_phone: 3, missing: vec![forge, cloud] });
+        assert_eq!(v.accounts(String::new()).unwrap().len(), 3, "nothing changed");
+        assert_eq!(v.check_backup(contents.clone()).unwrap(), check, "and it can be checked again");
+
+        // Up to date: nothing missing.
+        let full =
+            open_backup(v.backup(PASS.as_bytes().to_vec()).unwrap(), PASS.as_bytes().to_vec()).unwrap();
+        assert_eq!(v.check_backup(full).unwrap().missing, Vec::<u64>::new(), "up to date");
+
+        // The checked backup can still be merged; once merged, it's used up.
+        assert_eq!(v.merge_backup(contents.clone()).unwrap(), MergeResult { added: 0, already_here: 1 });
+        assert!(matches!(v.check_backup(contents.clone()), Err(CoreError::Backup { .. })));
+        v.lock();
+        assert!(matches!(v.check_backup(contents), Err(CoreError::Backup { .. } | CoreError::Locked { .. })));
     }
 
     #[test]
