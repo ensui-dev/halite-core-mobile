@@ -14,7 +14,7 @@ this core as a package (an AAR from GitHub Packages, an XCFramework release asse
 | `crates/halite-mobile-net` | Sign-in through Halite ID (OIDC with PKCE), the Halite Deploy API, device-key request signing; an in-memory fake suite for tests. |
 | `crates/halite-mobile-ffi` | The UniFFI exports and the binding generator (`uniffi-bindgen`). |
 | `crates/halite-licences` | Build tool: the open-source notices for the Rust code an app ships (below). |
-| `android/halite-licences-gradle` | Gradle plugin `dev.ensui.halite.licences`: the notices for an app's Java and Kotlin libraries (below). |
+| `android/halite-licences-gradle` | Gradle plugin `sh.halite.licences`: the notices for an app's Java and Kotlin libraries (below). |
 | `licences/texts/` | Standard SPDX licence texts, for packages that publish no licence file (both tools). |
 | `android/` | Gradle project for the AARs `halite-core-android` (bindings + `libhalite_mobile_ffi.so`) and `halite-ui-android` (the suite's Compose theme), with their tests. |
 | `apple/` | Swift package: `HaliteCore` (bindings + `HaliteCoreFFI.xcframework`, built by `scripts/build-apple.sh`) and `HaliteUI` (the suite's SwiftUI colours, type, radii, motion, icons and Licences screens; no dependency on the core), with their tests. |
@@ -53,7 +53,7 @@ The apps' Java and Kotlin libraries get the same from our Gradle plugin, which w
 `assets/halite/licences-android.json` for each variant (from what the APK ships):
 
 ```kotlin
-plugins { id("dev.ensui.halite.licences") version "<core version>" }
+plugins { id("sh.halite.licences") version "<core version>" }
 haliteLicences {
     // Only when a POM names its licence vaguely or not at all, after reading the terms:
     licence("com.example:lib", "BSD-3-Clause")

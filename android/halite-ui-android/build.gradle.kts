@@ -1,6 +1,6 @@
 // The suite's Compose theme for every Halite Android app: colours generated from the
 // design tokens (scripts/gen-ui-tokens.py), never dynamic colour (DM2). Published with the
-// core as dev.ensui.halite:halite-ui-android.
+// core as sh.halite:halite-ui-android.
 plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -8,7 +8,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.ensui.halite.ui"
+    namespace = "sh.halite.ui"
     compileSdk = 36
     defaultConfig { minSdk = 30 }
     buildFeatures { compose = true }
@@ -28,7 +28,7 @@ dependencies {
 publishing {
     publications {
         register<MavenPublication>("release") {
-            groupId = "dev.ensui.halite"
+            groupId = "sh.halite"
             artifactId = "halite-ui-android"
             version = providers.gradleProperty("coreVersion").getOrElse("0.0.0-dev")
             afterEvaluate { from(components["release"]) }

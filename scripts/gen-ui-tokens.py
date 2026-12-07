@@ -6,8 +6,8 @@
 Reads design/tokens/ (a copy of the approved DTCG 2025.10 tokens from the design repository,
 ux/web; design/tokens/SOURCE names the commit) and writes:
 
-  android/halite-ui-android/src/main/kotlin/dev/ensui/halite/ui/HaliteColorTokens.kt
-  android/halite-ui-android/src/main/kotlin/dev/ensui/halite/ui/HaliteShapeTypeMotionTokens.kt
+  android/halite-ui-android/src/main/kotlin/sh/halite/ui/HaliteColorTokens.kt
+  android/halite-ui-android/src/main/kotlin/sh/halite/ui/HaliteShapeTypeMotionTokens.kt
   apple/Sources/HaliteUI/HaliteColorTokens.swift
   apple/Sources/HaliteUI/HaliteShapeTypeMotionTokens.swift
 
@@ -26,14 +26,14 @@ import re
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 T = os.path.join(ROOT, "design", "tokens")
 R = json.load(open(os.path.join(T, "halite.resolver.json")))
-KT = os.path.join(ROOT, "android", "halite-ui-android", "src", "main", "kotlin", "dev", "ensui", "halite", "ui")
+KT = os.path.join(ROOT, "android", "halite-ui-android", "src", "main", "kotlin", "sh", "halite", "ui")
 OUT = os.path.join(KT, "HaliteColorTokens.kt")
 OUT_STM = os.path.join(KT, "HaliteShapeTypeMotionTokens.kt")
 SWIFT = os.path.join(ROOT, "apple", "Sources", "HaliteUI")
 OUT_SWIFT = os.path.join(SWIFT, "HaliteColorTokens.swift")
 OUT_SWIFT_STM = os.path.join(SWIFT, "HaliteShapeTypeMotionTokens.swift")
 
-# The tokens' $extensions namespace (design D28: a token namespace only, not a package id).
+# The tokens' $extensions namespace (design D28; since 2026-12-07 also the apps' package ids, owner).
 NS = "sh.halite"
 THEMES = ["light", "dark", "light-hc", "dark-hc"]
 OPPOSITE = {"light": "dark", "dark": "light", "light-hc": "dark-hc", "dark-hc": "light-hc"}
@@ -126,7 +126,7 @@ def main():
         "// Do not edit: change the tokens in the design repository, copy them, and run the script again.",
         "@file:Suppress(\"MagicNumber\")",
         "",
-        "package dev.ensui.halite.ui",
+        "package sh.halite.ui",
         "",
         "import androidx.compose.material3.ColorScheme",
         "import androidx.compose.material3.darkColorScheme",
@@ -223,7 +223,7 @@ def shape_type_motion():
         "// Do not edit: change the tokens in the design repository, copy them, and run the script again.",
         "@file:Suppress(\"MagicNumber\")",
         "",
-        "package dev.ensui.halite.ui",
+        "package sh.halite.ui",
         "",
         "import androidx.compose.animation.core.CubicBezierEasing",
         "import androidx.compose.animation.core.SpringSpec",
