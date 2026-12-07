@@ -5,7 +5,7 @@
       "licence": "MIT",
       "name": "Phosphor Icons",
       "notes": [
-        "Converted to vector drawings: arrow-left, check-circle, circle, circle-half, clock, eye, eye-slash, gear-six, info, lock, minus-square, plus, question, warning.",
+        "Converted to vector drawings: arrow-left, check-circle, circle, circle-half, clock, eye, eye-slash, gear-six, info, lock, minus-square, pencil-simple, plus, question, warning.",
         "Drawn for Halite from Phosphor's own shapes, under the same licence: x-diamond."
       ],
       "packages": [

@@ -5,7 +5,7 @@ import XCTest
 
 final class IconTests: XCTestCase {
     func testEveryIconDrawsInsidePhosphorsGrid() {
-        XCTAssertEqual(HaliteIcon.all.count, 25)
+        XCTAssertEqual(HaliteIcon.all.count, 26)
         for icon in HaliteIcon.all {
             XCTAssertFalse(icon.paths.isEmpty, icon.name)
             for p in icon.paths {

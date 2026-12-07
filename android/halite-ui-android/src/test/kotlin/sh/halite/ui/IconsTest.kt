@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IconsTest {
-    private val all = listOf(HaliteIcons.ArrowLeft, HaliteIcons.Eye, HaliteIcons.EyeSlash, HaliteIcons.GearSix, HaliteIcons.Lock, HaliteIcons.Plus)
+    private val all = listOf(HaliteIcons.ArrowLeft, HaliteIcons.Eye, HaliteIcons.EyeSlash, HaliteIcons.GearSix, HaliteIcons.Lock, HaliteIcons.Plus, HaliteIcons.PencilSimple)
 
     @Test fun everyIconIsPhosphorsGridAt24dp() {
         for (i in all) {
