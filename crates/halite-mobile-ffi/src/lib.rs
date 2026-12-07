@@ -113,6 +113,11 @@ pub struct AccountInfo {
     pub account: String,
     /// What to show as the title: the issuer, or the account when there's none.
     pub title: String,
+    /// Where its codes are used, for AutoFill (DM26): a bare domain in its ASCII form
+    /// (`github.com`, `xn--bcher-kva.example`), as AutoFill matches it; empty when not set.
+    pub website: String,
+    /// The same website as the person reads it (`bücher.example`), for the Website field.
+    pub website_display: String,
 }
 
 /// An account's current code.
@@ -161,6 +166,36 @@ pub enum BackupNeed {
 pub fn new_data_key() -> Result<Vec<u8>, CoreError> {
     let key = DataKey::generate().map_err(|e| CoreError::Storage { message: e.to_string() })?;
     Ok(key.as_bytes().to_vec())
+}
+
+/// The domain a Website field stores for what was typed or pasted, in its ASCII form
+/// (`https://www.GitHub.com/x` is `github.com`, `bücher.example` is `xn--bcher-kva.example`;
+/// empty is none), so the form can check it as the person types. Show the field as typed,
+/// or [`display_website`] of the result.
+///
+/// # Errors
+/// [`CoreError::InvalidEdit`] with "Enter a website like github.com.".
+#[uniffi::export]
+pub fn normalise_website(input: String) -> Result<String, CoreError> {
+    halite_mobile::website::normalise(&input).map_err(|e| CoreError::InvalidEdit { message: e.to_string() })
+}
+
+/// A stored website as the person reads it (`xn--bcher-kva.example` is `bücher.example`).
+#[must_use]
+#[uniffi::export]
+pub fn display_website(domain: String) -> String {
+    halite_mobile::website::display(&domain)
+}
+
+fn info(a: &halite_mobile::Account) -> AccountInfo {
+    AccountInfo {
+        id: a.id,
+        issuer: a.issuer.clone(),
+        account: a.account.clone(),
+        title: a.title().to_owned(),
+        website: a.website.clone(),
+        website_display: halite_mobile::website::display(&a.website),
+    }
 }
 
 fn utf8(bytes: Vec<u8>) -> Result<Zeroizing<String>, CoreError> {
@@ -306,18 +341,27 @@ impl Vault {
     /// # Errors
     /// [`CoreError::Locked`].
     pub fn accounts(&self, query: String) -> Result<Vec<AccountInfo>, CoreError> {
-        self.with(|v| {
-            Ok(v.accounts()
-                .matching(&query)
-                .into_iter()
-                .map(|a| AccountInfo {
-                    id: a.id,
-                    issuer: a.issuer.clone(),
-                    account: a.account.clone(),
-                    title: a.title().to_owned(),
-                })
-                .collect())
-        })
+        self.with(|v| Ok(v.accounts().matching(&query).into_iter().map(info).collect()))
+    }
+
+    /// The accounts to suggest on a page at `host` (AutoFill, DM26): those whose website is
+    /// that domain or a parent of it (`github.com` for `gist.github.com`). Accounts without
+    /// a website are never suggested.
+    ///
+    /// # Errors
+    /// [`CoreError::Locked`].
+    pub fn accounts_for_host(&self, host: String) -> Result<Vec<AccountInfo>, CoreError> {
+        self.with(|v| Ok(v.accounts().for_host(&host).into_iter().map(info).collect()))
+    }
+
+    /// Sets an account's website from what the person typed or pasted (a URL keeps only its
+    /// domain); empty clears it.
+    ///
+    /// # Errors
+    /// [`CoreError::InvalidEdit`] ("Enter a website like github.com.", or it's gone), or
+    /// saving failed.
+    pub fn set_website(&self, id: u64, website: String) -> Result<(), CoreError> {
+        self.with(|v| v.set_website(id, &website))
     }
 
     /// Every account's code at `unix_time` (seconds).
@@ -498,6 +542,44 @@ mod tests {
         let v = s.open(key).unwrap();
         assert_eq!(v.accounts("git".into()).unwrap().len(), 1);
         assert!(matches!(s.open(new_data_key().unwrap()), Err(CoreError::WrongKeyOrDamaged { .. })));
+    }
+
+    #[test]
+    fn websites_for_autofill() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(&dir);
+        let key = new_data_key().unwrap();
+        let v = s.create(key.clone(), b"w".to_vec()).unwrap();
+        let id = v.add_link(LINK.as_bytes().to_vec()).unwrap();
+        assert!(v.accounts_for_host("github.com".into()).unwrap().is_empty(), "none until set");
+        assert!(
+            matches!(v.set_website(id, "not a site".into()), Err(CoreError::InvalidEdit { message }) if message == "Enter a website like github.com.")
+        );
+        v.set_website(id, "https://github.com/login".into()).unwrap();
+        assert_eq!(v.accounts(String::new()).unwrap()[0].website, "github.com");
+        assert_eq!(v.accounts_for_host("gist.github.com".into()).unwrap()[0].id, id);
+        assert!(
+            v.accounts_for_host("github.com.evil.example".into()).unwrap().is_empty(),
+            "a look-alike domain gets nothing"
+        );
+        assert_eq!(normalise_website(" WWW.GitHub.com/ ".into()).unwrap(), "github.com");
+        assert_eq!(normalise_website(String::new()).unwrap(), "");
+        assert!(matches!(normalise_website("x".into()), Err(CoreError::InvalidEdit { .. })));
+
+        // Any script: stored and matched in ASCII, shown as typed.
+        v.set_website(id, "bücher.example".into()).unwrap();
+        let info = &v.accounts(String::new()).unwrap()[0];
+        assert_eq!(
+            (info.website.as_str(), info.website_display.as_str()),
+            ("xn--bcher-kva.example", "bücher.example")
+        );
+        assert_eq!(v.accounts_for_host("shop.xn--bcher-kva.example".into()).unwrap().len(), 1);
+        assert_eq!(display_website("xn--bcher-kva.example".into()), "bücher.example");
+
+        // Saved: it's there after locking and unlocking.
+        v.lock();
+        let v = s.open(key).unwrap();
+        assert_eq!(v.accounts(String::new()).unwrap()[0].website, "xn--bcher-kva.example");
     }
 
     #[test]

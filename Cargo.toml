@@ -23,6 +23,7 @@ ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 base64 = "0.22.1"
+idna = "1.1.0"
 halite-auth = { git = "https://github.com/ensui-dev/halite-common", rev = "abd47b52fff67f2067c9628d38aaee82cdcf9f7f" }
 
 [workspace.lints.rust]

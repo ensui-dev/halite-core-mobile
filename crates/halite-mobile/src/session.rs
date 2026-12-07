@@ -163,6 +163,14 @@ impl OpenVault {
         self.change(|a| a.edit(id, issuer, account).map_err(SessionError::Edit))
     }
 
+    /// Sets an account's website (DM26) from what the person typed or pasted; empty clears it.
+    ///
+    /// # Errors
+    /// The account is gone, it isn't a website, or saving failed (then nothing changed).
+    pub fn set_website(&mut self, id: u64, website: &str) -> Result<(), SessionError> {
+        self.change(|a| a.set_website(id, website).map_err(SessionError::Edit))
+    }
+
     /// Deletes an account (after the person confirmed).
     ///
     /// # Errors
@@ -178,8 +186,9 @@ impl OpenVault {
     /// Saving failed (then nothing changed).
     pub fn merge(&mut self, backup: &Accounts) -> Result<Merged, SessionError> {
         let mut probe = self.accounts.clone();
-        if probe.merge(backup).added == 0 {
-            return Ok(Merged { added: 0, skipped: backup.items().len() });
+        let would = probe.merge(backup);
+        if would.added == 0 {
+            return Ok(would);
         }
         self.change(|a| Ok(a.merge(backup)))
     }
