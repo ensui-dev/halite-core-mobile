@@ -1,0 +1,352 @@
+{
+  "about": "Opening .halb backups (spec §2), the contents serialisation (spec §3), and the passphrase minimum (spec §2.4). fileBase64 is the whole file; secretHex the decoded setup key.",
+  "contents": [
+    {
+      "accounts": [
+        {
+          "account": "octo@example.com",
+          "algorithm": "SHA1",
+          "digits": 6,
+          "issuer": "GitHub",
+          "period": 30,
+          "secretHex": "48656c6c6f21deadbeef48656c6c6f21deadbeef",
+          "website": "github.com"
+        },
+        {
+          "account": "jane",
+          "algorithm": "SHA256",
+          "digits": 8,
+          "issuer": "",
+          "period": 60,
+          "secretHex": "3132333435363738393031323334353637383930",
+          "website": ""
+        },
+        {
+          "account": "zoë@例え.テスト",
+          "algorithm": "SHA512",
+          "digits": 6,
+          "issuer": "Bücher Laden",
+          "period": 30,
+          "secretHex": "0102030405060708090a0b0c0d0e0f10111213141516171819",
+          "website": "xn--bcher-kva.example"
+        }
+      ],
+      "contentsHex": "03000000060047697448756210006f63746f406578616d706c652e636f6d140048656c6c6f21deadbeef48656c6c6f21deadbeef00061e0a006769746875622e636f6d000004006a616e651400313233343536373839303132333435363738393001083c00000d0042c3bc63686572204c6164656e15007a6fc3ab40e4be8be381882ee38386e382b9e3838819000102030405060708090a0b0c0d0e0f1011121314151617181902061e1500786e2d2d62636865722d6b76612e6578616d706c65",
+      "name": "three accounts, format 3"
+    },
+    {
+      "accounts": [],
+      "contentsHex": "00000000",
+      "name": "no accounts"
+    }
+  ],
+  "format": 1,
+  "open": [
+    {
+      "accounts": [
+        {
+          "account": "octo@example.com",
+          "algorithm": "SHA1",
+          "digits": 6,
+          "issuer": "GitHub",
+          "period": 30,
+          "secretHex": "48656c6c6f21deadbeef48656c6c6f21deadbeef",
+          "website": "github.com"
+        },
+        {
+          "account": "jane",
+          "algorithm": "SHA256",
+          "digits": 8,
+          "issuer": "",
+          "period": 60,
+          "secretHex": "3132333435363738393031323334353637383930",
+          "website": ""
+        },
+        {
+          "account": "zoë@例え.テスト",
+          "algorithm": "SHA512",
+          "digits": 6,
+          "issuer": "Bücher Laden",
+          "period": 30,
+          "secretHex": "0102030405060708090a0b0c0d0e0f10111213141516171819",
+          "website": "xn--bcher-kva.example"
+        }
+      ],
+      "fileBase64": "SEFMQgMAAAAAAAEAAwAAAAEAAACxejt/1UbYHqBVCMqDOviz2ex3qgMp9K3Ne+8ILeMz5RuNcMSTZzEfN8Kfo2jpSa+Kob16IAkOxBeYjKEeRj7VLRZ8ZRVMsQ4b9JoedEEtLEUHC34hsOFvtqbU+UzE+nFoWp+7TOvjX2L4Ju1IPjVJzF2yU9CcC6lSCyBv9vzw9AOE8tx1NarhJoxMJQaqOIiaQv190ovwgDhTeGYmACCTUjlMTd2WVJRYTD6J9/KXaimqIGEP7a1cYCEN6RyOl9bSGlU0FDTiHLBHsHXII6iFvrwopY6yU4a+a7pnVYBshWCHUVtEjpH3vPrOky4=",
+      "name": "format 3, the real cost (64 MiB, 3 passes)",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "accounts": [
+        {
+          "account": "octo@example.com",
+          "algorithm": "SHA1",
+          "digits": 6,
+          "issuer": "GitHub",
+          "period": 30,
+          "secretHex": "48656c6c6f21deadbeef48656c6c6f21deadbeef",
+          "website": "github.com"
+        },
+        {
+          "account": "jane",
+          "algorithm": "SHA256",
+          "digits": 8,
+          "issuer": "",
+          "period": 60,
+          "secretHex": "3132333435363738393031323334353637383930",
+          "website": ""
+        },
+        {
+          "account": "zoë@例え.テスト",
+          "algorithm": "SHA512",
+          "digits": 6,
+          "issuer": "Bücher Laden",
+          "period": 30,
+          "secretHex": "0102030405060708090a0b0c0d0e0f10111213141516171819",
+          "website": "xn--bcher-kva.example"
+        }
+      ],
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
+      "name": "format 3, fast parameters",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "accounts": [
+        {
+          "account": "octo@example.com",
+          "algorithm": "SHA1",
+          "digits": 6,
+          "issuer": "GitHub",
+          "period": 30,
+          "secretHex": "48656c6c6f21deadbeef48656c6c6f21deadbeef",
+          "website": ""
+        },
+        {
+          "account": "jane",
+          "algorithm": "SHA256",
+          "digits": 8,
+          "issuer": "",
+          "period": 60,
+          "secretHex": "3132333435363738393031323334353637383930",
+          "website": ""
+        },
+        {
+          "account": "zoë@例え.テスト",
+          "algorithm": "SHA512",
+          "digits": 6,
+          "issuer": "Bücher Laden",
+          "period": 30,
+          "secretHex": "0102030405060708090a0b0c0d0e0f10111213141516171819",
+          "website": ""
+        }
+      ],
+      "fileBase64": "SEFMQgIAAAAAAQAAAQAAAAEAAACVwIYhzStX5AdEd5ojRNoy/tjqtEyCEJApwysCkIdxWQupAO2uHcGxns0tZ6R/A0YrtlBhsGXHPtX9YJ5KQ3aFxxzUP4BP8kRCO2WzGynjKUEMQcrYyEdSs1Db/BZ2Y3xED2UX53+edpDE3nlsWNYgPX7U5csWd0Ll3f6lVBU5Z1K6VOa1aPgAeJhSrUUIK1zc7PMljbFJ98w7OHDmwU+XlG2TMBw/4e0qb6gjGaQ3O9QNE3Y5ioQ5G+TdY2+8h/Ak1V4jKOSIVg==",
+      "name": "format 2: no websites",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "accounts": [
+        {
+          "account": "first@example.net",
+          "algorithm": "SHA1",
+          "digits": 6,
+          "issuer": "Old",
+          "period": 30,
+          "secretHex": "48656c6c6f21deadbeef",
+          "website": ""
+        }
+      ],
+      "fileBase64": "SEFMQgEAAAAAAQAAAQAAAAEAAAC+JcyhQcJHj8jD8yaguImV/RR9S2mEX72qZrtbSZ9ZQluzopNAbgJw7bjbNGbYtW6l0jVwivn7JAC4gUMRlQvO9dxDjEckZdCaA/jxtt5J8BxJjXw=",
+      "name": "format 1: no code settings (SHA1, 6 digits, 30 s)",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "accounts": [
+        {
+          "account": "octo@example.com",
+          "algorithm": "SHA1",
+          "digits": 6,
+          "issuer": "GitHub",
+          "period": 30,
+          "secretHex": "48656c6c6f21deadbeef48656c6c6f21deadbeef",
+          "website": "github.com"
+        },
+        {
+          "account": "jane",
+          "algorithm": "SHA256",
+          "digits": 8,
+          "issuer": "",
+          "period": 60,
+          "secretHex": "3132333435363738393031323334353637383930",
+          "website": ""
+        },
+        {
+          "account": "zoë@例え.テスト",
+          "algorithm": "SHA512",
+          "digits": 6,
+          "issuer": "Bücher Laden",
+          "period": 30,
+          "secretHex": "0102030405060708090a0b0c0d0e0f10111213141516171819",
+          "website": "xn--bcher-kva.example"
+        }
+      ],
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAAfrBRl25rN2Vr/+NHHFpoRUqf1rONq/BFXqroIqaSJtNDlO794nVXFJNL7iS0sA0WEIOuiPEOUFcNkNmO23pZWW3W55gkM1yPd7cP8x6tCabTfR7KBN5qJ/oKo9i7zDWeQA44qR7XZA7+JLwY4s6FBN8o9TcLQtzk3XpR25Vf5VRzTZabRC23bdSf1H5Xafopf1xtIEfPlplOUNo+Qvb7yh0FGIMEDZrEVfqnLYCsNI/ed/O2FgCo1hQ27XyKxezOXeqdI2nmXsTKp+nFmuQNyVO3XOCML1N5IbDZhejVEbS5OJy709NGgq5UxN48=",
+      "name": "a passphrase in UTF-8, not normalised",
+      "passphrase": "pässwörd über alles"
+    },
+    {
+      "accounts": [],
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAADGOVnuKOIJvP/m4zBNmz1t1h1q6UwFTvKOBtFbERLar/iPMgupR4SyXdQ2UgKaovo=",
+      "name": "no accounts",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "error": "wrong_passphrase",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
+      "name": "wrong passphrase",
+      "passphrase": "wrong horse battery staple"
+    },
+    {
+      "error": "wrong_passphrase",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAB9W9U4vRTVOzyOY9Qxgi1Q/ecbOU9F/b1ckzyKxdpIt53JSNOmcPjoX5zKBYk8DoJs22W5Dp8j8nb/dxFMm9o+LajNbbPop061XsjQPG1FIZ2nr5p0P0E3SdZ/OXTI0dMQgB6HpWXmSENXDaYcSdiRY6FZF2/QG6BnfU3KI37Fdpocm6Hj51nI7XR1atrjBFSj38H+46khUMPGk0IufvK9KZwXzp/Dr8uo1psxIAwzdb3j9dOLaip8JRqqmMzpG/jDsN/uXcp4DS2SADyT2RTkFXD1/DESobZdG8OIv1LdG58sI7px133/IpiQYko=",
+      "name": "the passphrase in another Unicode form (NFD) doesn't open it",
+      "passphrase": "päss phrase café"
+    },
+    {
+      "error": "wrong_passphrase",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3g=",
+      "name": "a changed ciphertext byte",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "error": "wrong_passphrase",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAD/42Pi6xIvlDVb9W7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
+      "name": "a changed salt byte (authenticated header)",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "error": "wrong_passphrase",
+      "fileBase64": "SEFMQgMBAAAAAQAAAQAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
+      "name": "reserved header bytes not zero",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "error": "wrong_passphrase",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCg==",
+      "name": "too short to hold a nonce and tag",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "error": "not_a_backup",
+      "fileBase64": "UEsDBCBhIHppcCBmaWxl",
+      "name": "not a backup at all",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "error": "not_a_backup",
+      "fileBase64": "SEFMVgMAAAA=",
+      "name": "a vault file, not a backup",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "error": "not_a_backup",
+      "fileBase64": "",
+      "name": "empty",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "error": "unsupported_version",
+      "fileBase64": "SEFMQgQAAAAAAQAAAQAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
+      "name": "format 4, newer than this reader",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "error": "unsupported_version",
+      "fileBase64": "SEFMQgAAAAAAAQAAAQAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
+      "name": "format 0",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "error": "damaged",
+      "fileBase64": "SEFMQgMAAAAAAAgAAQAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
+      "name": "asks for 512 MiB: refused before deriving any key",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "error": "damaged",
+      "fileBase64": "SEFMQgMAAAAAAAgAAQAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
+      "name": "asks for 512 MiB, with a wrong passphrase: still damaged (no key derived)",
+      "passphrase": "wrong horse battery staple"
+    },
+    {
+      "error": "damaged",
+      "fileBase64": "SEFMQgMAAAAHAAAAAQAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
+      "name": "asks for 7 KiB, under Argon2's minimum",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "error": "damaged",
+      "fileBase64": "SEFMQgMAAAAIAAAAAQAAAAIAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
+      "name": "8 KiB with 2 lanes: under 8 x lanes",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "error": "damaged",
+      "fileBase64": "SEFMQgMAAAAAAQAACwAAAAEAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
+      "name": "asks for 11 passes",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "error": "damaged",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAUAAAD/42Pi6xIvlDVb9G7YBWNEA5wSCpFbb9fVtUyf7nIbJhNAWnTnCe8J4ZwgOqs/1RBAmUrpNY5TMENpCl/7FW7bGwaLMMB4K1QVFBB1IkwM0tg83ck4KMHLY1KyP+Qr6A3CEBuuiVZCkxMJkpmYCp8S4WRRs7rjtHizjLUlgRJW0ASoWCPLQ1+qfBOdVxy7udfYClAq+XIuQNLX+CAftjySzE81FuvxrDiGGvrVfysHJ1UJkIWuu3HvIGqnL1n0Eu2A+zcxu8n1GZQeJjJ4+e8LTrODDx6eJi0O2joRz6AO5crKf7i6bOaHkSjGM3k=",
+      "name": "asks for 5 lanes",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "error": "damaged",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAAkRiRXnJKe/6Zuhq3bfovlx97HkJscGu3m0XUSCxSs2kpvA/eCtCsoUDNSCDDL2TVepbuh2ZxxkhG7IvI2QDFocxWI1057r6WEzcu9LGOyRMxgq/ieaJqfEdvEjv1LaOhHCL9i9egEVCaoT0UVaHMqMT0CD82H0PQUTrV/tJKoQUQT3SXH9WAa13gqq3QDDy12FTtYUQBo/Pz1LDHRvsE85JbDZ9BrT0ShduqDbRbVW5e9j6mcaih0AAJtH2DDgxH87ovDgDHdEUyaTgsHlU0wm9M1dSUTgZxzpL9KlgYjeaPEetcHQWwd4uedoV4L",
+      "name": "opens, but a byte after the last account",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "error": "damaged",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAAD19prTM2iRJhC3lHZoGa2lGMaJKApVISxl8kkb3UL6cqA5dyrUHNSAEQyVpSwFHffHcCsApmgRC9wayJI+Xms6SzMSaPt5YCmzqtlUpQWVVnxdZFLEK6xVfzQRPilYSp3A8AggV5xUBMBz3J++jmS7AEVNcatwJOp60FDH8HdEI7/9M6C+H3gIHMBXf+3PCZFK/ijmVYYIZ/kUPLZMFVH+SPt33HBuHlt0FaBb8YdqzRmU6aOGsHOCPX6w3gJnhrsrl9jVDB37+B1p4psOhr/pd94qqMH1oHTNan2gCHmdgHT4l8kqpWM8wzGF7k/UNeDxp/JPz3mDRRTO02jlGXoCw9wGw/SK6yvLOC+CEJiZS0g4aIZXkUP6VSthoA2hlgR/psMArHXtqrRlDPY=",
+      "name": "opens, but the same account twice",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "error": "damaged",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAACpj2KVxpQyENJ58joqQRVctjv4t207R2YFbttWSLj+0x+nr1BjpGWseIZ9oYYtPMDoDUcp5OQFXm+/ZO8p6rQ2Xse98HkjirzSYx19K3XTOeU=",
+      "name": "opens, but a website not in stored form",
+      "passphrase": "correct horse battery staple"
+    },
+    {
+      "error": "damaged",
+      "fileBase64": "SEFMQgMAAAAAAQAAAQAAAAEAAACgyNnoGWs7cIHnvGZjC5bysE5OkC0o7nz3dltkfhTukRtNKk8uF2zvo22S6eFFlWptGjCDHBvFbnVkoB5hAw0Q0DHVzk3E9DBcCyIoF9ePmGwHdZees5I/ZA==",
+      "name": "opens, but 7-digit codes",
+      "passphrase": "correct horse battery staple"
+    }
+  ],
+  "passphrases": [
+    {
+      "accepted": false,
+      "passphrase": "eleven char"
+    },
+    {
+      "accepted": true,
+      "passphrase": "twelve chars"
+    },
+    {
+      "accepted": true,
+      "passphrase": "ünïcödé 12ch"
+    },
+    {
+      "accepted": false,
+      "passphrase": "🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑"
+    },
+    {
+      "accepted": true,
+      "passphrase": "🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑"
+    }
+  ]
+}

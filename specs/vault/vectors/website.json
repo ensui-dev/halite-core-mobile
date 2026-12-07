@@ -1,0 +1,257 @@
+{
+  "about": "Websites (spec §6, DM26): what to store for typed or pasted input, how it displays, and which page hosts it matches.",
+  "format": 1,
+  "matches": [
+    {
+      "host": "github.com",
+      "matches": true,
+      "website": "github.com"
+    },
+    {
+      "host": "gist.github.com",
+      "matches": true,
+      "website": "github.com"
+    },
+    {
+      "host": "GIST.GitHub.com.",
+      "matches": true,
+      "website": "github.com"
+    },
+    {
+      "host": "github.com.evil.example",
+      "matches": false,
+      "website": "github.com"
+    },
+    {
+      "host": "notgithub.com",
+      "matches": false,
+      "website": "github.com"
+    },
+    {
+      "host": "com",
+      "matches": false,
+      "website": "github.com"
+    },
+    {
+      "host": "github.com",
+      "matches": false,
+      "website": ""
+    },
+    {
+      "host": "shop.xn--bcher-kva.example",
+      "matches": true,
+      "website": "xn--bcher-kva.example"
+    },
+    {
+      "host": "bücher.example",
+      "matches": false,
+      "website": "xn--bcher-kva.example"
+    },
+    {
+      "host": "shop.bücher.example",
+      "matches": false,
+      "website": "xn--bcher-kva.example"
+    }
+  ],
+  "normalise": [
+    {
+      "display": "github.com",
+      "input": "github.com",
+      "stored": "github.com"
+    },
+    {
+      "display": "github.com",
+      "input": "  GitHub.com ",
+      "stored": "github.com"
+    },
+    {
+      "display": "github.com",
+      "input": "https://www.github.com/login?return=/x#top",
+      "stored": "github.com"
+    },
+    {
+      "display": "accounts.example.co.uk",
+      "input": "http://user:pw@accounts.example.co.uk:8443/path",
+      "stored": "accounts.example.co.uk"
+    },
+    {
+      "display": "example.com",
+      "input": "example.com.",
+      "stored": "example.com"
+    },
+    {
+      "display": "example.org",
+      "input": "www.example.org",
+      "stored": "example.org"
+    },
+    {
+      "display": "www.example.org",
+      "input": "www.www.example.org",
+      "stored": "www.example.org"
+    },
+    {
+      "display": "bücher.example",
+      "input": "xn--bcher-kva.example",
+      "stored": "xn--bcher-kva.example"
+    },
+    {
+      "display": "bücher.example",
+      "input": "bücher.example",
+      "stored": "xn--bcher-kva.example"
+    },
+    {
+      "display": "bücher.example",
+      "input": "https://BÜCHER.example/shop",
+      "stored": "xn--bcher-kva.example"
+    },
+    {
+      "display": "例え.テスト",
+      "input": "例え.テスト",
+      "stored": "xn--r8jz45g.xn--zckzah"
+    },
+    {
+      "display": "github.com",
+      "input": "ｇｉｔｈｕｂ．ｃｏｍ",
+      "stored": "github.com"
+    },
+    {
+      "display": "github.com",
+      "input": "github.com/path",
+      "stored": "github.com"
+    },
+    {
+      "display": "github.com",
+      "input": "github.com?x=1",
+      "stored": "github.com"
+    },
+    {
+      "display": "github.com",
+      "input": "github.com#frag",
+      "stored": "github.com"
+    },
+    {
+      "display": "a.b.c.d.example",
+      "input": "a.b.c.d.example",
+      "stored": "a.b.c.d.example"
+    },
+    {
+      "display": "1password.com",
+      "input": "1password.com",
+      "stored": "1password.com"
+    },
+    {
+      "error": "invalid_website",
+      "input": "example.123"
+    },
+    {
+      "display": "",
+      "input": "",
+      "stored": ""
+    },
+    {
+      "display": "",
+      "input": "   ",
+      "stored": ""
+    },
+    {
+      "error": "invalid_website",
+      "input": "localhost"
+    },
+    {
+      "error": "invalid_website",
+      "input": "github"
+    },
+    {
+      "error": "invalid_website",
+      "input": "192.168.1.1"
+    },
+    {
+      "error": "invalid_website",
+      "input": "git hub.com"
+    },
+    {
+      "error": "invalid_website",
+      "input": "-github.com"
+    },
+    {
+      "error": "invalid_website",
+      "input": "github-.com"
+    },
+    {
+      "error": "invalid_website",
+      "input": "github..com"
+    },
+    {
+      "error": "invalid_website",
+      "input": "[::1]"
+    },
+    {
+      "error": "invalid_website",
+      "input": "http://"
+    },
+    {
+      "error": "invalid_website",
+      "input": "www."
+    },
+    {
+      "error": "invalid_website",
+      "input": "a_b.example"
+    },
+    {
+      "display": "straße.de",
+      "input": "Straße.de",
+      "stored": "xn--strae-oqa.de"
+    },
+    {
+      "display": "ß.example",
+      "input": "xn--zca.example",
+      "stored": "xn--zca.example"
+    },
+    {
+      "display": "github.com",
+      "input": "GITHUB.COM",
+      "stored": "github.com"
+    },
+    {
+      "display": "github.com",
+      "input": "HTTPS://WWW.GITHUB.COM/",
+      "stored": "github.com"
+    },
+    {
+      "error": "invalid_website",
+      "input": "אa.example"
+    },
+    {
+      "error": "invalid_website",
+      "input": "aא.example"
+    },
+    {
+      "display": "אב.example",
+      "input": "אב.example",
+      "stored": "xn--4dbc.example"
+    },
+    {
+      "display": "github.com",
+      "input": "　github.com　",
+      "stored": "github.com"
+    },
+    {
+      "display": "github.com",
+      "input": "github.com",
+      "stored": "github.com"
+    },
+    {
+      "display": "github.com",
+      "input": "﻿github.com",
+      "stored": "github.com"
+    },
+    {
+      "error": "invalid_website",
+      "input": "git‍hub.com"
+    },
+    {
+      "error": "invalid_website",
+      "input": "xn--a.example"
+    }
+  ]
+}

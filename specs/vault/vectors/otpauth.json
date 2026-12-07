@@ -1,0 +1,399 @@
+{
+  "about": "Reading otpauth:// setup links (spec §4). On success: issuer, account, the decoded secret, code settings. On refusal: a stable error code; message is the phone apps' sentence, for reference. duplicates: adding links one after another to one list, starting with the first (spec §4.5).",
+  "duplicates": {
+    "start": [
+      "otpauth://totp/GitHub:octo?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"
+    ],
+    "then": [
+      {
+        "added": false,
+        "error": "duplicate",
+        "message": "This account is already in Halite Vault.",
+        "uri": "otpauth://totp/GitHub:octo?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"
+      },
+      {
+        "added": true,
+        "uri": "otpauth://totp/GitHub:octo-work?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"
+      },
+      {
+        "added": true,
+        "uri": "otpauth://totp/github:octo?secret=JBSWY3DPEHPK3PXP&issuer=github"
+      }
+    ]
+  },
+  "format": 1,
+  "parse": [
+    {
+      "account": "jane@example.net",
+      "algorithm": "SHA1",
+      "digits": 6,
+      "issuer": "ACME Co",
+      "period": 30,
+      "secretHex": "48656c6c6f21deadbeef48656c6c6f21deadbeef",
+      "uri": "otpauth://totp/ACME%20Co:jane%40example.net?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=ACME%20Co&algorithm=SHA1&digits=6&period=30"
+    },
+    {
+      "account": "jane",
+      "algorithm": "SHA1",
+      "digits": 6,
+      "issuer": "",
+      "period": 30,
+      "secretHex": "48656c6c6f21deadbeef48656c6c6f21deadbeef",
+      "uri": "OTPAUTH://TOTP/jane?secret=jbswy3dpehpk3pxpjbswy3dpehpk3pxp"
+    },
+    {
+      "account": "jane",
+      "algorithm": "SHA1",
+      "digits": 6,
+      "issuer": "New",
+      "period": 30,
+      "secretHex": "48656c6c6f21deadbeef48656c6c6f21deadbeef",
+      "uri": "  otpauth://totp/Old:jane?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=New  "
+    },
+    {
+      "account": "jane",
+      "algorithm": "SHA1",
+      "digits": 6,
+      "issuer": "Old",
+      "period": 30,
+      "secretHex": "48656c6c6f21deadbeef48656c6c6f21deadbeef",
+      "uri": "otpauth://totp/Old:jane?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer="
+    },
+    {
+      "account": "name",
+      "algorithm": "SHA1",
+      "digits": 6,
+      "issuer": "Spaced",
+      "period": 30,
+      "secretHex": "48656c6c6f21deadbeef48656c6c6f21deadbeef",
+      "uri": "otpauth://totp/%20Spaced%20:%20name%20?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+    },
+    {
+      "account": "c d",
+      "algorithm": "SHA1",
+      "digits": 6,
+      "issuer": "a b",
+      "period": 30,
+      "secretHex": "48656c6c6f21deadbeef48656c6c6f21deadbeef",
+      "uri": "otpauth://totp/a+b:c+d?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+    },
+    {
+      "account": "y:z",
+      "algorithm": "SHA1",
+      "digits": 6,
+      "issuer": "x",
+      "period": 30,
+      "secretHex": "48656c6c6f21deadbeef48656c6c6f21deadbeef",
+      "uri": "otpauth://totp/x:y:z?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+    },
+    {
+      "account": "me",
+      "algorithm": "SHA256",
+      "digits": 8,
+      "issuer": "Bank",
+      "period": 60,
+      "secretHex": "48656c6c6f21deadbeef",
+      "uri": "otpauth://totp/Bank:me?SECRET=JBSWY3DP%20EHPK3PXP%3D%3D&Algorithm=sha256&DIGITS=8&Period=60"
+    },
+    {
+      "account": "x",
+      "algorithm": "SHA512",
+      "digits": 6,
+      "issuer": "",
+      "period": 30,
+      "secretHex": "48656c6c6f21deadbeef48656c6c6f21deadbeef",
+      "uri": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&algorithm=SHA512&image=https%3A%2F%2Fexample.com%2Fa.png"
+    },
+    {
+      "account": "x",
+      "algorithm": "SHA1",
+      "digits": 6,
+      "issuer": "",
+      "period": 30,
+      "secretHex": "5465737453656372657454657374536563726574",
+      "uri": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&secret=KRSXG5CTMVRXEZLUKRSXG5CTMVRXEZLU"
+    },
+    {
+      "account": "x",
+      "algorithm": "SHA1",
+      "digits": 6,
+      "issuer": "",
+      "period": 30,
+      "secretHex": "48656c6c6f21deadbeef",
+      "uri": "otpauth://totp/x?&&secret=JBSWY3DPEHPK3PXP&&"
+    },
+    {
+      "account": "例",
+      "algorithm": "SHA1",
+      "digits": 6,
+      "issuer": "Züße",
+      "period": 30,
+      "secretHex": "48656c6c6f21deadbeef",
+      "uri": "otpauth://totp/Z%C3%BC%C3%9Fe:%E4%BE%8B?secret=JBSWY3DPEHPK3PXP"
+    },
+    {
+      "error": "bad_secret",
+      "message": "The secret key is missing or invalid.",
+      "uri": "otpauth://totp/x?secret=GEZDGNBV"
+    },
+    {
+      "error": "bad_secret",
+      "message": "The secret key is missing or invalid.",
+      "uri": "otpauth://totp/x?secret=GEZDGNBVGY"
+    },
+    {
+      "error": "not_otpauth",
+      "message": "This isn't a two-factor setup code (it should start with otpauth://).",
+      "uri": "https://example.net"
+    },
+    {
+      "error": "not_otpauth",
+      "message": "This isn't a two-factor setup code (it should start with otpauth://).",
+      "uri": "otpauth:/"
+    },
+    {
+      "error": "malformed",
+      "message": "The setup code is malformed.",
+      "uri": "otpauth://"
+    },
+    {
+      "error": "malformed",
+      "message": "The setup code is malformed.",
+      "uri": "otpauth://totp"
+    },
+    {
+      "error": "not_otpauth",
+      "message": "This isn't a two-factor setup code (it should start with otpauth://).",
+      "uri": "otpauth://steam/x?secret=JBSWY3DPEHPK3PXP"
+    },
+    {
+      "error": "hotp",
+      "message": "Counter-based (HOTP) codes aren't supported; ask the service for a time-based (TOTP) code.",
+      "uri": "otpauth://hotp/x?secret=JBSWY3DPEHPK3PXP&counter=1"
+    },
+    {
+      "error": "unsupported_algorithm",
+      "message": "This account uses code settings Halite Vault can't make yet.",
+      "uri": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&algorithm=MD5"
+    },
+    {
+      "error": "unsupported_algorithm",
+      "message": "This account uses the SHA-384 algorithm, which Halite Vault can't make codes with yet.",
+      "uri": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&algorithm=sha384"
+    },
+    {
+      "error": "unsupported_digits",
+      "message": "This account uses 7-digit codes, which Halite Vault can't make yet.",
+      "uri": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&digits=7"
+    },
+    {
+      "error": "unsupported_digits",
+      "message": "This account uses code settings Halite Vault can't make yet.",
+      "uri": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&digits=%3Cscript%3E"
+    },
+    {
+      "error": "unsupported_period",
+      "message": "This account uses codes that change every 15 seconds, which Halite Vault can't make yet.",
+      "uri": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&period=15"
+    },
+    {
+      "error": "bad_secret",
+      "message": "The secret key is missing or invalid.",
+      "uri": "otpauth://totp/x?secret=NOT*BASE32"
+    },
+    {
+      "error": "bad_secret",
+      "message": "The secret key is missing or invalid.",
+      "uri": "otpauth://totp/x?secret=JBSWY3DP"
+    },
+    {
+      "error": "bad_secret",
+      "message": "The secret key is missing or invalid.",
+      "uri": "otpauth://totp/x"
+    },
+    {
+      "error": "bad_secret",
+      "message": "The secret key is missing or invalid.",
+      "uri": "otpauth://totp/x?secret="
+    },
+    {
+      "error": "malformed",
+      "message": "The setup code is malformed.",
+      "uri": "otpauth://totp/%E2%28?secret=JBSWY3DPEHPK3PXP"
+    },
+    {
+      "error": "malformed",
+      "message": "The setup code is malformed.",
+      "uri": "otpauth://totp/%4?secret=JBSWY3DPEHPK3PXP"
+    },
+    {
+      "error": "malformed",
+      "message": "The setup code is malformed.",
+      "uri": "otpauth://totp/Issuer:?secret=JBSWY3DPEHPK3PXP"
+    },
+    {
+      "error": "malformed",
+      "message": "The setup code is malformed.",
+      "uri": "otpauth://totp/?secret=JBSWY3DPEHPK3PXP"
+    },
+    {
+      "error": "malformed",
+      "message": "The setup code is malformed.",
+      "uri": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&issuer=%ZZ"
+    },
+    {
+      "error": "bad_secret",
+      "message": "The secret key is missing or invalid.",
+      "uri": "otpauth://totp/é?secret=ÿ"
+    },
+    {
+      "account": "x",
+      "algorithm": "SHA1",
+      "digits": 6,
+      "issuer": "",
+      "period": 30,
+      "secretHex": "48656c6c6f21deadbeef",
+      "uri": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP"
+    },
+    {
+      "account": "x",
+      "algorithm": "SHA1",
+      "digits": 6,
+      "issuer": "",
+      "period": 30,
+      "secretHex": "48656c6c6f21deadbeef",
+      "uri": "　otpauth://totp/x?secret=JBSWY3DPEHPK3PXP　"
+    },
+    {
+      "error": "not_otpauth",
+      "message": "This isn't a two-factor setup code (it should start with otpauth://).",
+      "uri": "﻿otpauth://totp/x?secret=JBSWY3DPEHPK3PXP"
+    },
+    {
+      "account": "acct",
+      "algorithm": "SHA1",
+      "digits": 6,
+      "issuer": "Name",
+      "period": 30,
+      "secretHex": "48656c6c6f21deadbeef",
+      "uri": "otpauth://totp/%E3%80%80Name%C2%85:%C2%85acct%E3%80%80?secret=JBSWY3DPEHPK3PXP"
+    },
+    {
+      "account": "acct",
+      "algorithm": "SHA1",
+      "digits": 6,
+      "issuer": "﻿Name",
+      "period": 30,
+      "secretHex": "48656c6c6f21deadbeef",
+      "uri": "otpauth://totp/%EF%BB%BFName:acct?secret=JBSWY3DPEHPK3PXP"
+    },
+    {
+      "account": "x",
+      "algorithm": "SHA1",
+      "digits": 6,
+      "issuer": "",
+      "period": 30,
+      "secretHex": "48656c6c6f21deadbeef",
+      "uri": "otpauth://totp/x?secret=JBSW%20Y3DP%09EHPK%0A3PXP%0C%0D"
+    },
+    {
+      "error": "bad_secret",
+      "message": "The secret key is missing or invalid.",
+      "uri": "otpauth://totp/x?secret=JBSWY3DP%0BEHPK3PXP"
+    },
+    {
+      "error": "bad_secret",
+      "message": "The secret key is missing or invalid.",
+      "uri": "otpauth://totp/x?secret=JBSWY3DP%E3%80%80EHPK3PXP"
+    },
+    {
+      "error": "bad_secret",
+      "message": "The secret key is missing or invalid.",
+      "uri": "otpauth://totp/x?secret=JBSWY3DP%C2%85EHPK3PXP"
+    },
+    {
+      "error": "unsupported_digits",
+      "message": "This account uses 7-digit codes, which Halite Vault can't make yet.",
+      "uri": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&digits=7&digits=6"
+    },
+    {
+      "account": "x",
+      "algorithm": "SHA1",
+      "digits": 8,
+      "issuer": "",
+      "period": 30,
+      "secretHex": "48656c6c6f21deadbeef",
+      "uri": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&digits=6&digits=8"
+    },
+    {
+      "error": "malformed",
+      "message": "The setup code is malformed.",
+      "uri": "otpauth://totp/x?secret=%ZZ&secret=JBSWY3DPEHPK3PXP"
+    },
+    {
+      "account": "x",
+      "algorithm": "SHA1",
+      "digits": 6,
+      "issuer": "",
+      "period": 30,
+      "secretHex": "48656c6c6f21deadbeef",
+      "uri": "otpauth://totp/x?secret=NOT*BASE32&secret=JBSWY3DPEHPK3PXP"
+    },
+    {
+      "account": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "algorithm": "SHA1",
+      "digits": 6,
+      "issuer": "",
+      "period": 30,
+      "secretHex": "48656c6c6f21deadbeef",
+      "uri": "otpauth://totp/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa?secret=JBSWY3DPEHPK3PXP"
+    },
+    {
+      "error": "malformed",
+      "message": "The setup code is malformed.",
+      "uri": "otpauth://totp/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa?secret=JBSWY3DPEHPK3PXP"
+    },
+    {
+      "account": "x",
+      "algorithm": "SHA1",
+      "digits": 6,
+      "issuer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "period": 30,
+      "secretHex": "48656c6c6f21deadbeef",
+      "uri": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&issuer=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "error": "malformed",
+      "message": "The setup code is malformed.",
+      "uri": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&issuer=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "error": "malformed",
+      "message": "The setup code is malformed.",
+      "uri": "otpauth://totp/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:x?secret=JBSWY3DPEHPK3PXP"
+    },
+    {
+      "account": "x",
+      "algorithm": "SHA1",
+      "digits": 6,
+      "issuer": "",
+      "period": 30,
+      "secretHex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "uri": "otpauth://totp/x?secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "account": "x",
+      "algorithm": "SHA1",
+      "digits": 6,
+      "issuer": "",
+      "period": 30,
+      "secretHex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "uri": "otpauth://totp/x?secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "error": "bad_secret",
+      "message": "The secret key is missing or invalid.",
+      "uri": "otpauth://totp/x?secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    }
+  ]
+}

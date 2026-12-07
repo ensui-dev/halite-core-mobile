@@ -1,0 +1,336 @@
+{
+  "about": "Codes (spec §5): RFC 6238 with the account's hash, digits and period. code is zero-padded; display splits it in two halves with one space; secondsLeft = period - unixTime mod period. The 8-digit SHA cases are RFC 6238 appendix B.",
+  "codes": [
+    {
+      "algorithm": "SHA1",
+      "code": "94287082",
+      "digits": 8,
+      "display": "9428 7082",
+      "period": 30,
+      "secondsLeft": 1,
+      "secretHex": "3132333435363738393031323334353637383930",
+      "unixTime": 59
+    },
+    {
+      "algorithm": "SHA256",
+      "code": "46119246",
+      "digits": 8,
+      "display": "4611 9246",
+      "period": 30,
+      "secondsLeft": 1,
+      "secretHex": "3132333435363738393031323334353637383930313233343536373839303132",
+      "unixTime": 59
+    },
+    {
+      "algorithm": "SHA512",
+      "code": "90693936",
+      "digits": 8,
+      "display": "9069 3936",
+      "period": 30,
+      "secondsLeft": 1,
+      "secretHex": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+      "unixTime": 59
+    },
+    {
+      "algorithm": "SHA1",
+      "code": "07081804",
+      "digits": 8,
+      "display": "0708 1804",
+      "period": 30,
+      "secondsLeft": 1,
+      "secretHex": "3132333435363738393031323334353637383930",
+      "unixTime": 1111111109
+    },
+    {
+      "algorithm": "SHA256",
+      "code": "68084774",
+      "digits": 8,
+      "display": "6808 4774",
+      "period": 30,
+      "secondsLeft": 1,
+      "secretHex": "3132333435363738393031323334353637383930313233343536373839303132",
+      "unixTime": 1111111109
+    },
+    {
+      "algorithm": "SHA512",
+      "code": "25091201",
+      "digits": 8,
+      "display": "2509 1201",
+      "period": 30,
+      "secondsLeft": 1,
+      "secretHex": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+      "unixTime": 1111111109
+    },
+    {
+      "algorithm": "SHA1",
+      "code": "14050471",
+      "digits": 8,
+      "display": "1405 0471",
+      "period": 30,
+      "secondsLeft": 29,
+      "secretHex": "3132333435363738393031323334353637383930",
+      "unixTime": 1111111111
+    },
+    {
+      "algorithm": "SHA256",
+      "code": "67062674",
+      "digits": 8,
+      "display": "6706 2674",
+      "period": 30,
+      "secondsLeft": 29,
+      "secretHex": "3132333435363738393031323334353637383930313233343536373839303132",
+      "unixTime": 1111111111
+    },
+    {
+      "algorithm": "SHA512",
+      "code": "99943326",
+      "digits": 8,
+      "display": "9994 3326",
+      "period": 30,
+      "secondsLeft": 29,
+      "secretHex": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+      "unixTime": 1111111111
+    },
+    {
+      "algorithm": "SHA1",
+      "code": "89005924",
+      "digits": 8,
+      "display": "8900 5924",
+      "period": 30,
+      "secondsLeft": 30,
+      "secretHex": "3132333435363738393031323334353637383930",
+      "unixTime": 1234567890
+    },
+    {
+      "algorithm": "SHA256",
+      "code": "91819424",
+      "digits": 8,
+      "display": "9181 9424",
+      "period": 30,
+      "secondsLeft": 30,
+      "secretHex": "3132333435363738393031323334353637383930313233343536373839303132",
+      "unixTime": 1234567890
+    },
+    {
+      "algorithm": "SHA512",
+      "code": "93441116",
+      "digits": 8,
+      "display": "9344 1116",
+      "period": 30,
+      "secondsLeft": 30,
+      "secretHex": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+      "unixTime": 1234567890
+    },
+    {
+      "algorithm": "SHA1",
+      "code": "69279037",
+      "digits": 8,
+      "display": "6927 9037",
+      "period": 30,
+      "secondsLeft": 10,
+      "secretHex": "3132333435363738393031323334353637383930",
+      "unixTime": 2000000000
+    },
+    {
+      "algorithm": "SHA256",
+      "code": "90698825",
+      "digits": 8,
+      "display": "9069 8825",
+      "period": 30,
+      "secondsLeft": 10,
+      "secretHex": "3132333435363738393031323334353637383930313233343536373839303132",
+      "unixTime": 2000000000
+    },
+    {
+      "algorithm": "SHA512",
+      "code": "38618901",
+      "digits": 8,
+      "display": "3861 8901",
+      "period": 30,
+      "secondsLeft": 10,
+      "secretHex": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+      "unixTime": 2000000000
+    },
+    {
+      "algorithm": "SHA1",
+      "code": "65353130",
+      "digits": 8,
+      "display": "6535 3130",
+      "period": 30,
+      "secondsLeft": 10,
+      "secretHex": "3132333435363738393031323334353637383930",
+      "unixTime": 20000000000
+    },
+    {
+      "algorithm": "SHA256",
+      "code": "77737706",
+      "digits": 8,
+      "display": "7773 7706",
+      "period": 30,
+      "secondsLeft": 10,
+      "secretHex": "3132333435363738393031323334353637383930313233343536373839303132",
+      "unixTime": 20000000000
+    },
+    {
+      "algorithm": "SHA512",
+      "code": "47863826",
+      "digits": 8,
+      "display": "4786 3826",
+      "period": 30,
+      "secondsLeft": 10,
+      "secretHex": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+      "unixTime": 20000000000
+    },
+    {
+      "algorithm": "SHA1",
+      "code": "755224",
+      "digits": 6,
+      "display": "755 224",
+      "period": 30,
+      "secondsLeft": 30,
+      "secretHex": "3132333435363738393031323334353637383930",
+      "unixTime": 0
+    },
+    {
+      "algorithm": "SHA1",
+      "code": "755224",
+      "digits": 6,
+      "display": "755 224",
+      "period": 60,
+      "secondsLeft": 60,
+      "secretHex": "3132333435363738393031323334353637383930",
+      "unixTime": 0
+    },
+    {
+      "algorithm": "SHA1",
+      "code": "755224",
+      "digits": 6,
+      "display": "755 224",
+      "period": 30,
+      "secondsLeft": 1,
+      "secretHex": "3132333435363738393031323334353637383930",
+      "unixTime": 29
+    },
+    {
+      "algorithm": "SHA1",
+      "code": "755224",
+      "digits": 6,
+      "display": "755 224",
+      "period": 60,
+      "secondsLeft": 31,
+      "secretHex": "3132333435363738393031323334353637383930",
+      "unixTime": 29
+    },
+    {
+      "algorithm": "SHA1",
+      "code": "287082",
+      "digits": 6,
+      "display": "287 082",
+      "period": 30,
+      "secondsLeft": 30,
+      "secretHex": "3132333435363738393031323334353637383930",
+      "unixTime": 30
+    },
+    {
+      "algorithm": "SHA1",
+      "code": "755224",
+      "digits": 6,
+      "display": "755 224",
+      "period": 60,
+      "secondsLeft": 30,
+      "secretHex": "3132333435363738393031323334353637383930",
+      "unixTime": 30
+    },
+    {
+      "algorithm": "SHA1",
+      "code": "287082",
+      "digits": 6,
+      "display": "287 082",
+      "period": 30,
+      "secondsLeft": 1,
+      "secretHex": "3132333435363738393031323334353637383930",
+      "unixTime": 59
+    },
+    {
+      "algorithm": "SHA1",
+      "code": "755224",
+      "digits": 6,
+      "display": "755 224",
+      "period": 60,
+      "secondsLeft": 1,
+      "secretHex": "3132333435363738393031323334353637383930",
+      "unixTime": 59
+    },
+    {
+      "algorithm": "SHA1",
+      "code": "359152",
+      "digits": 6,
+      "display": "359 152",
+      "period": 30,
+      "secondsLeft": 30,
+      "secretHex": "3132333435363738393031323334353637383930",
+      "unixTime": 60
+    },
+    {
+      "algorithm": "SHA1",
+      "code": "287082",
+      "digits": 6,
+      "display": "287 082",
+      "period": 60,
+      "secondsLeft": 60,
+      "secretHex": "3132333435363738393031323334353637383930",
+      "unixTime": 60
+    },
+    {
+      "algorithm": "SHA1",
+      "code": "921300",
+      "digits": 6,
+      "display": "921 300",
+      "period": 30,
+      "secondsLeft": 10,
+      "secretHex": "3132333435363738393031323334353637383930",
+      "unixTime": 1700000000
+    },
+    {
+      "algorithm": "SHA1",
+      "code": "895298",
+      "digits": 6,
+      "display": "895 298",
+      "period": 60,
+      "secondsLeft": 40,
+      "secretHex": "3132333435363738393031323334353637383930",
+      "unixTime": 1700000000
+    },
+    {
+      "algorithm": "SHA1",
+      "code": "732303",
+      "digits": 6,
+      "display": "732 303",
+      "period": 30,
+      "secondsLeft": 11,
+      "secretHex": "3132333435363738393031323334353637383930",
+      "unixTime": 1700000029
+    },
+    {
+      "algorithm": "SHA1",
+      "code": "895298",
+      "digits": 6,
+      "display": "895 298",
+      "period": 60,
+      "secondsLeft": 11,
+      "secretHex": "3132333435363738393031323334353637383930",
+      "unixTime": 1700000029
+    },
+    {
+      "algorithm": "SHA1",
+      "code": "324550",
+      "digits": 6,
+      "display": "324 550",
+      "period": 30,
+      "secondsLeft": 10,
+      "secretHex": "48656c6c6f21deadbeef",
+      "unixTime": 1700000000
+    }
+  ],
+  "format": 1
+}

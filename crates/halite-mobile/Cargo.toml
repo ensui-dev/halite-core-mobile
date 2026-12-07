@@ -18,6 +18,9 @@ rqrr.workspace = true
 idna.workspace = true
 
 [dev-dependencies]
+# The compatibility vectors (src/vectors.rs, specs/vault/vectors).
+serde_json.workspace = true
+base64.workspace = true
 tempfile.workspace = true
 # Draws QR codes for the scanner's tests.
 qrcode.workspace = true

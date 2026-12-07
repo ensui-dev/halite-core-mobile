@@ -7,6 +7,8 @@ pub mod otpauth;
 pub mod qr;
 pub mod session;
 pub mod vault;
+#[cfg(test)]
+mod vectors;
 pub mod website;
 
 pub use accounts::{Account, Accounts, AddError, Code, EditError, Merged, unix_now};

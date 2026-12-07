@@ -10,6 +10,8 @@ use std::fmt;
 use halite_auth::totp;
 use zeroize::Zeroizing;
 
+use crate::vault;
+
 /// Shortest secret accepted, in bytes (80 bits; some services still issue these).
 pub const MIN_SECRET_BYTES: usize = 10;
 
@@ -205,13 +207,17 @@ pub fn parse(uri: &str) -> Result<OtpAuth, ParseError> {
     }
     let secret = secret
         .and_then(|s| totp::base32_decode(&s))
-        .filter(|s| s.len() >= MIN_SECRET_BYTES)
+        .filter(|s| (MIN_SECRET_BYTES..=vault::MAX_SECRET).contains(&s.len()))
         .ok_or(ParseError::BadSecret)?;
     if account.is_empty() {
         return Err(ParseError::Malformed);
     }
     // The issuer parameter wins over the label prefix (Key URI Format).
     let issuer = issuer.filter(|i| !i.is_empty()).unwrap_or(label_issuer);
+    // Refused here, not when saving: a vault or backup can't hold longer names (spec §4.4).
+    if issuer.len() > vault::MAX_TEXT || account.len() > vault::MAX_TEXT {
+        return Err(ParseError::Malformed);
+    }
     Ok(OtpAuth { issuer, account, secret: Zeroizing::new(secret), settings })
 }
 
