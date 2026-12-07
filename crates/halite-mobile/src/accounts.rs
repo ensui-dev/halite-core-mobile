@@ -124,7 +124,7 @@ impl fmt::Display for AddError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Parse(e) => e.fmt(f),
-            Self::Duplicate => f.write_str("This account is already in the list."),
+            Self::Duplicate => f.write_str("This account is already in Halite Vault."),
         }
     }
 }

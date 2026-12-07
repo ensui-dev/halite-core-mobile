@@ -72,15 +72,16 @@ impl fmt::Display for BackupError {
                 f,
                 "Use a passphrase of at least {MIN_PASSPHRASE_CHARS} characters (a few words work well)."
             ),
-            Self::NotABackup => f.write_str("This isn't a Halite backup file."),
-            Self::UnsupportedVersion(v) => {
-                write!(f, "This backup was made by a newer version of Halite (format {v}); update the app.")
-            }
-            Self::WrongPassphraseOrDamaged => f.write_str("Wrong passphrase, or the backup file is damaged."),
-            Self::BadParameters => f.write_str(
-                "This backup file asks for unreasonable settings; it may have been tampered with.",
+            // The sentences of vault.md §7. A wrong passphrase and a damaged file fail the same
+            // check, so the passphrase sentence covers both: either way, it doesn't open.
+            Self::NotABackup => f.write_str("That file isn't a Halite Vault backup."),
+            Self::UnsupportedVersion(_) => f.write_str(
+                "This backup was made by a newer version of Halite Vault. Update the app, then try again.",
             ),
-            Self::Malformed => f.write_str("The backup's contents are damaged."),
+            Self::WrongPassphraseOrDamaged => f.write_str("That passphrase doesn't open this backup."),
+            Self::BadParameters | Self::Malformed => {
+                f.write_str("This backup is damaged and can't be opened.")
+            }
             Self::Random => f.write_str("The system's random number generator failed."),
         }
     }
@@ -226,6 +227,22 @@ pub fn restore(file: &[u8], passphrase: &str) -> Result<Accounts, BackupError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn errors_say_the_specs_sentences() {
+        // vault.md §7, shown as written by both apps.
+        assert_eq!(BackupError::NotABackup.to_string(), "That file isn't a Halite Vault backup.");
+        assert_eq!(
+            BackupError::WrongPassphraseOrDamaged.to_string(),
+            "That passphrase doesn't open this backup."
+        );
+        assert_eq!(BackupError::Malformed.to_string(), "This backup is damaged and can't be opened.");
+        assert_eq!(BackupError::BadParameters.to_string(), BackupError::Malformed.to_string());
+        assert_eq!(
+            crate::accounts::AddError::Duplicate.to_string(),
+            "This account is already in Halite Vault."
+        );
+    }
 
     const PASS: &str = "correct horse battery";
 
