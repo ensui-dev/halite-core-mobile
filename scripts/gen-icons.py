@@ -65,6 +65,7 @@ ICONS = [
     ("pencil-simple", R, "PencilSimple", False, "Edit, with the word \"Edit\" (Vault's row swipe)."),
     ("magnifying-glass", R, "MagnifyingGlass", False, "Search, in a top bar."),
     ("dots-three-vertical", R, "DotsThreeVertical", False, "More actions: a top bar's menu (Android)."),
+    ("qr-code", R, "QrCode", False, "Scan a QR code (Vault's quick action and its Add screen)."),
     ("flashlight", F, "Flashlight", False, "The scanner's torch: Regular while off (\"Turn on torch\"), Fill while on (\"Turn off torch\")."),
     ("check-circle", F, "CheckCircle", False, "Status: succeeded, online (an outcome: Fill in the app)."),
     ("x-diamond", F, "XDiamond", False, "Status: failed, broken (an outcome: Fill in the app). Drawn here from Phosphor's diamond and x-circle."),
