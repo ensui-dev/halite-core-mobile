@@ -443,11 +443,13 @@ name = "halite-mobile"
 version = "0.1.0"
 dependencies = [
  "argon2",
+ "base64 0.22.1",
  "halite-auth",
  "idna",
  "qrcode",
  "ring",
  "rqrr",
+ "serde_json",
  "tempfile",
  "zeroize",
 ]

@@ -1,0 +1,101 @@
+{
+  "about": "Merging (spec §7, DM13): a backup's account is the same account as one here when the decoded setup keys are equal, whatever the names; those are skipped and the rest are appended in the backup's order. missingIndexes: positions (0-based) of the accounts here that the backup lacks, the Check backup file answer.",
+  "cases": [
+    {
+      "added": 1,
+      "backup": [
+        {
+          "account": "octo",
+          "algorithm": "SHA1",
+          "digits": 6,
+          "issuer": "GitHub (work)",
+          "period": 30,
+          "secretHex": "48656c6c6f21deadbeef48656c6c6f21deadbeef",
+          "website": ""
+        },
+        {
+          "account": "me",
+          "algorithm": "SHA1",
+          "digits": 6,
+          "issuer": "Bank",
+          "period": 30,
+          "secretHex": "a1a2a3a4a5a6a7a8a9aa",
+          "website": "bank.example"
+        }
+      ],
+      "here": [
+        {
+          "account": "octo@example.com",
+          "algorithm": "SHA1",
+          "digits": 6,
+          "issuer": "GitHub",
+          "period": 30,
+          "secretHex": "48656c6c6f21deadbeef48656c6c6f21deadbeef",
+          "website": "github.com"
+        },
+        {
+          "account": "jane",
+          "algorithm": "SHA256",
+          "digits": 8,
+          "issuer": "",
+          "period": 60,
+          "secretHex": "3132333435363738393031323334353637383930",
+          "website": ""
+        },
+        {
+          "account": "zoë@例え.テスト",
+          "algorithm": "SHA512",
+          "digits": 6,
+          "issuer": "Bücher Laden",
+          "period": 30,
+          "secretHex": "0102030405060708090a0b0c0d0e0f10111213141516171819",
+          "website": "xn--bcher-kva.example"
+        }
+      ],
+      "missingIndexes": [
+        1,
+        2
+      ],
+      "result": [
+        {
+          "account": "octo@example.com",
+          "algorithm": "SHA1",
+          "digits": 6,
+          "issuer": "GitHub",
+          "period": 30,
+          "secretHex": "48656c6c6f21deadbeef48656c6c6f21deadbeef",
+          "website": "github.com"
+        },
+        {
+          "account": "jane",
+          "algorithm": "SHA256",
+          "digits": 8,
+          "issuer": "",
+          "period": 60,
+          "secretHex": "3132333435363738393031323334353637383930",
+          "website": ""
+        },
+        {
+          "account": "zoë@例え.テスト",
+          "algorithm": "SHA512",
+          "digits": 6,
+          "issuer": "Bücher Laden",
+          "period": 30,
+          "secretHex": "0102030405060708090a0b0c0d0e0f10111213141516171819",
+          "website": "xn--bcher-kva.example"
+        },
+        {
+          "account": "me",
+          "algorithm": "SHA1",
+          "digits": 6,
+          "issuer": "Bank",
+          "period": 30,
+          "secretHex": "a1a2a3a4a5a6a7a8a9aa",
+          "website": "bank.example"
+        }
+      ],
+      "skipped": 1
+    }
+  ],
+  "format": 1
+}

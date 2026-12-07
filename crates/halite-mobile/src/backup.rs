@@ -151,6 +151,19 @@ fn seal(
     Ok(out)
 }
 
+/// [`seal`] for the compatibility vectors (`vectors.rs`): any contents, format and cost.
+#[cfg(test)]
+pub(crate) fn seal_for_vectors(
+    contents: Zeroizing<Vec<u8>>,
+    version: u8,
+    passphrase: &str,
+    m: u32,
+    t: u32,
+    p: u32,
+) -> Result<Vec<u8>, BackupError> {
+    seal(contents, version, passphrase, m, t, p)
+}
+
 /// A backup file's header, checked: what restoring needs before any key derivation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Header<'a> {
