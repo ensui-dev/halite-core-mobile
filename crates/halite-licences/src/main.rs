@@ -66,8 +66,9 @@ fn run() -> Result<String, Vec<String>> {
                 "--locked",
                 "-p",
                 &root,
+                // Proc-macros and what they use run in the compiler, not in the app.
                 "-e",
-                "normal",
+                "normal,no-proc-macro",
                 "--target",
                 t,
                 "--prefix",
