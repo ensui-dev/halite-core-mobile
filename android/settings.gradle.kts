@@ -12,7 +12,7 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "halite-mobile-core"
+rootProject.name = "halite-core-mobile"
 // The Rust core for Android apps: the UniFFI Kotlin bindings plus libhalite_mobile_ffi.so.
 include(":halite-core-android")
 // The suite's Compose theme, generated from the design tokens.
