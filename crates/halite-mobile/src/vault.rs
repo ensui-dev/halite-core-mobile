@@ -11,8 +11,10 @@
 //!
 //! **Contents** (inside the encryption): a count, then per account the issuer, the account
 //! name and the secret, each length-prefixed, then (format 2) how its codes are made: the
-//! algorithm (0 SHA-1, 1 SHA-256, 2 SHA-512), the digits and the period, a byte each.
-//! Format 1 files have no settings: every account is SHA-1, 6 digits, 30 s. Every length
+//! algorithm (0 SHA-1, 1 SHA-256, 2 SHA-512), the digits and the period, a byte each, then
+//! (format 3) its website, length-prefixed (empty for none; DM26).
+//! Format 1 files have no settings: every account is SHA-1, 6 digits, 30 s; formats 1 and 2
+//! have no websites. Every length
 //! is limited, so a damaged or hostile file is refused instead of exhausting memory.
 //!
 //! [`write_atomic`] replaces the file without ever leaving a half-written one behind.
@@ -28,11 +30,13 @@ use zeroize::Zeroizing;
 
 use crate::accounts::Accounts;
 use crate::otpauth::{Algorithm, CodeSettings, OtpAuth};
+use crate::website::{self, MAX_WEBSITE};
 
 /// The file's first bytes.
 pub const MAGIC: &[u8; 4] = b"HALV";
-/// The format this code writes (2: per-account code settings). Format 1 still opens.
-pub const VERSION: u8 = 2;
+/// The format this code writes (3: per-account websites; 2: code settings). Formats 1 and 2
+/// still open.
+pub const VERSION: u8 = 3;
 /// The oldest format this code opens.
 pub const OLDEST_VERSION: u8 = 1;
 const HEADER_LEN: usize = 8;
@@ -137,7 +141,11 @@ pub(crate) fn serialise(accounts: &Accounts) -> Result<Zeroizing<Vec<u8>>, Vault
     let mut out = Zeroizing::new(Vec::with_capacity(4 + items.len() * 64));
     out.extend_from_slice(&u32::try_from(items.len()).map_err(|_| VaultError::Malformed)?.to_le_bytes());
     for a in items {
-        if a.issuer.len() > MAX_TEXT || a.account.len() > MAX_TEXT || a.secret().len() > MAX_SECRET {
+        if a.issuer.len() > MAX_TEXT
+            || a.account.len() > MAX_TEXT
+            || a.secret().len() > MAX_SECRET
+            || a.website.len() > MAX_WEBSITE
+        {
             return Err(VaultError::Malformed);
         }
         put_bytes(&mut out, a.issuer.as_bytes());
@@ -149,6 +157,7 @@ pub(crate) fn serialise(accounts: &Accounts) -> Result<Zeroizing<Vec<u8>>, Vault
             Algorithm::Sha512 => 2,
         };
         out.extend_from_slice(&[algorithm, a.settings.digits, a.settings.period]);
+        put_bytes(&mut out, a.website.as_bytes());
     }
     Ok(out)
 }
@@ -228,8 +237,19 @@ pub fn deserialise_version(plain: &[u8], version: u8) -> Result<Accounts, VaultE
             }
             settings
         };
+        let site = if version >= 3 {
+            let w = String::from_utf8(r.bytes(MAX_WEBSITE)?.to_vec()).map_err(|_| VaultError::Malformed)?;
+            if !website::is_stored_form(&w) {
+                return Err(VaultError::Malformed);
+            }
+            w
+        } else {
+            String::new()
+        };
         // A vault never holds duplicates; refuse rather than silently merge.
-        accounts.add(OtpAuth { issuer, account, secret, settings }).map_err(|_| VaultError::Malformed)?;
+        accounts
+            .insert(OtpAuth { issuer, account, secret, settings }, site)
+            .map_err(|_| VaultError::Malformed)?;
     }
     if !r.data.is_empty() {
         return Err(VaultError::Malformed);
@@ -507,6 +527,53 @@ mod tests {
     }
 
     /// Format 1 contents (no code settings) for one account.
+    /// One account in format 2's contents: code settings, no website.
+    fn format_2(issuer: &str, account: &str, secret: &[u8]) -> Vec<u8> {
+        let mut plain = format_1(issuer, account, secret);
+        plain.extend_from_slice(&[1, 8, 60]);
+        plain
+    }
+
+    #[test]
+    fn format_2_vaults_still_open_without_websites() {
+        let key = DataKey::generate().unwrap();
+        let file =
+            seal_versioned(&key, *MAGIC, 2, &format_2("ACME", "jane", b"12345678901234567890")).unwrap();
+        let a = open(&key, &file).unwrap();
+        let item = &a.items()[0];
+        assert_eq!(
+            (item.settings.algorithm, item.settings.digits, item.settings.period),
+            (Algorithm::Sha256, 8, 60)
+        );
+        assert_eq!(item.website, "");
+        assert_eq!(file[4], 2);
+        assert_eq!(seal(&key, &a).unwrap()[4], VERSION, "saving again writes the current format");
+    }
+
+    #[test]
+    fn websites_survive_sealing_and_bad_ones_are_refused() {
+        let key = DataKey::generate().unwrap();
+        let mut a = Accounts::default();
+        let id = a.add_uri("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP").unwrap();
+        a.set_website(id, "github.com").unwrap();
+        assert_eq!(open(&key, &seal(&key, &a).unwrap()).unwrap().items()[0].website, "github.com");
+
+        // A file whose website isn't in stored form (upper case, a URL, too long) is refused.
+        for bad in ["GitHub.com".to_owned(), "https://github.com".to_owned(), "a.".repeat(130) + "com"] {
+            let mut plain = format_2("GitHub", "me", b"12345678901234567890");
+            put_bytes(&mut plain, bad.as_bytes());
+            let file = seal_versioned(&key, *MAGIC, 3, &plain).unwrap();
+            assert_eq!(open(&key, &file).err(), Some(VaultError::Malformed), "{bad:?}");
+        }
+        // Format 2 contents with a stray website field: trailing bytes, refused.
+        let mut plain = format_2("GitHub", "me", b"12345678901234567890");
+        put_bytes(&mut plain, b"github.com");
+        assert_eq!(
+            open(&key, &seal_versioned(&key, *MAGIC, 2, &plain).unwrap()).err(),
+            Some(VaultError::Malformed)
+        );
+    }
+
     fn format_1(issuer: &str, account: &str, secret: &[u8]) -> Vec<u8> {
         let mut plain = 1u32.to_le_bytes().to_vec();
         for b in [issuer.as_bytes(), account.as_bytes(), secret] {
@@ -535,20 +602,26 @@ mod tests {
         // Saving again writes the current format, which opens the same.
         let again = open(&key, &seal(&key, &a).unwrap()).unwrap();
         assert!(same(&a, &again, 59));
-        assert!(matches!(deserialise_version(&[], 3), Err(VaultError::UnsupportedVersion(3))));
+        assert_eq!(
+            deserialise_version(&[], VERSION + 1).err(),
+            Some(VaultError::UnsupportedVersion(VERSION + 1))
+        );
     }
 
     #[test]
     fn settings_halite_cant_make_are_refused() {
         let mut plain = format_1("ACME", "jane", b"12345678901234567890");
         plain.extend_from_slice(&[0, 6, 30]);
-        assert!(deserialise(&plain).is_ok());
+        assert!(deserialise_version(&plain, 2).is_ok());
         for bad in [[3, 6, 30], [0, 7, 30], [0, 6, 15], [0, 0, 0]] {
             let n = plain.len();
             plain[n - 3..].copy_from_slice(&bad);
-            assert!(matches!(deserialise(&plain), Err(VaultError::Malformed)), "{bad:?}");
+            assert!(matches!(deserialise_version(&plain, 2), Err(VaultError::Malformed)), "{bad:?}");
         }
-        assert!(matches!(deserialise(&plain[..plain.len() - 1]), Err(VaultError::Malformed)), "cut short");
+        assert!(
+            matches!(deserialise_version(&plain[..plain.len() - 1], 2), Err(VaultError::Malformed)),
+            "cut short"
+        );
     }
 
     fn same(a: &Accounts, b: &Accounts, at: u64) -> bool {
@@ -562,7 +635,7 @@ mod tests {
     fn seals_and_opens_with_the_same_key_only() {
         let key = DataKey::generate().unwrap();
         let file = seal(&key, &sample()).unwrap();
-        assert_eq!(&file[..5], b"HALV\x02");
+        assert_eq!((&file[..4], file[4]), (&b"HALV"[..], VERSION));
         let back = open(&key, &file).unwrap();
         assert!(
             same(&sample(), &back, 1_800_000_000),
@@ -597,8 +670,8 @@ mod tests {
         assert_eq!(open(&key, b"HALV").unwrap_err(), VaultError::NotAVault);
         assert_eq!(open(&key, b"not a vault at all").unwrap_err(), VaultError::NotAVault);
         let mut newer = file.clone();
-        newer[4] = 3;
-        assert_eq!(open(&key, &newer).unwrap_err(), VaultError::UnsupportedVersion(3));
+        newer[4] = VERSION + 1;
+        assert_eq!(open(&key, &newer).unwrap_err(), VaultError::UnsupportedVersion(VERSION + 1));
     }
 
     #[test]

@@ -7,6 +7,7 @@ use ring::hmac;
 use zeroize::Zeroizing;
 
 use crate::otpauth::{self, Algorithm, CodeSettings, OtpAuth, ParseError};
+use crate::website::{self, InvalidWebsite};
 
 /// One account in the authenticator.
 #[derive(Clone, PartialEq, Eq)]
@@ -21,6 +22,9 @@ pub struct Account {
     secret: Zeroizing<Vec<u8>>,
     /// How its codes are made.
     pub settings: CodeSettings,
+    /// Where its codes are used, as a bare domain (`github.com`), so AutoFill can suggest
+    /// them there (DM26); empty when not set. Always in [`website::normalise`]'s form.
+    pub website: String,
 }
 
 impl fmt::Debug for Account {
@@ -30,6 +34,7 @@ impl fmt::Debug for Account {
             .field("issuer", &self.issuer)
             .field("account", &self.account)
             .field("settings", &self.settings)
+            .field("website", &self.website)
             .finish_non_exhaustive()
     }
 }
@@ -104,6 +109,8 @@ pub struct Merged {
     pub added: usize,
     /// Accounts already here (the same setup key), so not added.
     pub skipped: usize,
+    /// Of those, accounts without a website that took the backup's.
+    pub updated: usize,
 }
 
 /// Why an account couldn't be added.
@@ -137,6 +144,8 @@ pub enum EditError {
     TooLong,
     /// Another account already has these names and secret.
     Duplicate,
+    /// The website isn't one.
+    Website(InvalidWebsite),
 }
 
 impl fmt::Display for EditError {
@@ -146,6 +155,7 @@ impl fmt::Display for EditError {
             Self::EmptyName => f.write_str("The account name can't be empty."),
             Self::TooLong => f.write_str("That name is too long."),
             Self::Duplicate => f.write_str("Another account already has these names."),
+            Self::Website(e) => e.fmt(f),
         }
     }
 }
@@ -172,6 +182,11 @@ impl Accounts {
     /// # Errors
     /// [`AddError::Duplicate`] when it's already there.
     pub fn add(&mut self, a: OtpAuth) -> Result<u64, AddError> {
+        self.insert(a, String::new())
+    }
+
+    /// Adds a parsed account with its website (already in stored form).
+    pub(crate) fn insert(&mut self, a: OtpAuth, website: String) -> Result<u64, AddError> {
         if self.items.iter().any(|x| x.issuer == a.issuer && x.account == a.account && *x.secret == *a.secret)
         {
             return Err(AddError::Duplicate);
@@ -183,8 +198,28 @@ impl Accounts {
             account: a.account,
             secret: a.secret,
             settings: a.settings,
+            website,
         });
         Ok(self.next_id)
+    }
+
+    /// Sets an account's website from what the person typed or pasted (a URL keeps only its
+    /// domain); empty clears it.
+    ///
+    /// # Errors
+    /// [`EditError::Gone`], or [`EditError::Website`] when it isn't a website.
+    pub fn set_website(&mut self, id: u64, input: &str) -> Result<(), EditError> {
+        let domain = website::normalise(input).map_err(EditError::Website)?;
+        let item = self.items.iter_mut().find(|a| a.id == id).ok_or(EditError::Gone)?;
+        item.website = domain;
+        Ok(())
+    }
+
+    /// The accounts to suggest on a page at `host` (AutoFill, DM26): those whose website is
+    /// that domain or a parent of it. None for accounts without a website.
+    #[must_use]
+    pub fn for_host(&self, host: &str) -> Vec<&Account> {
+        self.items.iter().filter(|a| website::matches(&a.website, host)).collect()
     }
 
     /// Renames an account (issuer and account name; the secret stays). Names are trimmed;
@@ -231,13 +266,18 @@ impl Accounts {
 
     /// Adds the accounts of `other` (a backup) that aren't here yet (DM13). A duplicate is an
     /// account with the same secret (setup key), whatever its names, so a renamed account
-    /// isn't added twice. Added accounts get new ids. Returns how many were added and how
-    /// many were already here.
+    /// isn't added twice. Added accounts get new ids. An account already here keeps its own
+    /// website, or takes the backup's when it has none. Returns how many were added, how
+    /// many were already here, and how many of those took a website.
     pub fn merge(&mut self, other: &Accounts) -> Merged {
         let mut merged = Merged::default();
         for a in &other.items {
-            if self.items.iter().any(|x| *x.secret == *a.secret) {
+            if let Some(x) = self.items.iter_mut().find(|x| *x.secret == *a.secret) {
                 merged.skipped += 1;
+                if x.website.is_empty() && !a.website.is_empty() {
+                    x.website.clone_from(&a.website);
+                    merged.updated += 1;
+                }
                 continue;
             }
             self.next_id += 1;
@@ -409,11 +449,56 @@ mod tests {
         backup.add_uri("otpauth://totp/Forge:ops?secret=KRSXG5CTMVRXEZLU").unwrap();
         backup.add_uri("otpauth://totp/Bank:me?secret=MFRGGZDFMZTWQ2LK").unwrap();
 
-        assert_eq!(here.merge(&backup), Merged { added: 2, skipped: 1 });
+        assert_eq!(here.merge(&backup), Merged { added: 2, skipped: 1, updated: 0 });
         let titles: Vec<_> = here.items().iter().map(Account::title).collect();
         assert_eq!(titles, ["GitHub", "Forge", "Bank"], "the renamed duplicate keeps this phone's name");
         let ids: Vec<_> = here.items().iter().map(|a| a.id).collect();
         assert_eq!(ids, [1, 2, 3], "new ids, no clash with the backup's");
-        assert_eq!(here.merge(&backup), Merged { added: 0, skipped: 3 }, "merging twice adds nothing");
+        assert_eq!(
+            here.merge(&backup),
+            Merged { added: 0, skipped: 3, updated: 0 },
+            "merging twice adds nothing"
+        );
+    }
+
+    #[test]
+    fn websites_are_set_cleared_and_matched() {
+        let mut list = Accounts::default();
+        let gh = list.add_uri("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP").unwrap();
+        let bank = list.add_uri("otpauth://totp/Bank:me?secret=KRSXG5CTMVRXEZLU").unwrap();
+        assert_eq!(list.items()[0].website, "", "a new account has none");
+        assert!(list.for_host("github.com").is_empty(), "no guessing from the service's name");
+
+        list.set_website(gh, "https://www.GitHub.com/login").unwrap();
+        assert_eq!(list.items()[0].website, "github.com");
+        assert_eq!(list.for_host("gist.github.com").iter().map(|a| a.id).collect::<Vec<_>>(), [gh]);
+        assert!(list.for_host("github.com.evil.example").is_empty(), "a look-alike domain gets nothing");
+
+        assert_eq!(list.set_website(bank, "my bank"), Err(EditError::Website(InvalidWebsite)));
+        assert_eq!(list.set_website(99, "x.com"), Err(EditError::Gone));
+        assert_eq!(EditError::Website(InvalidWebsite).to_string(), "Enter a website like github.com.");
+        list.set_website(gh, " ").unwrap();
+        assert!(list.for_host("github.com").is_empty(), "empty clears it");
+    }
+
+    #[test]
+    fn merging_brings_websites_to_accounts_without_one() {
+        let mut here = Accounts::default();
+        let gh = here.add_uri("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP").unwrap();
+        let forge = here.add_uri("otpauth://totp/Forge:ops?secret=KRSXG5CTMVRXEZLU").unwrap();
+        here.set_website(forge, "forge.example").unwrap();
+        let mut backup = Accounts::default();
+        let gh_b = backup.add_uri("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP").unwrap();
+        let forge_b = backup.add_uri("otpauth://totp/Forge:ops?secret=KRSXG5CTMVRXEZLU").unwrap();
+        let bank_b = backup.add_uri("otpauth://totp/Bank:me?secret=MFRGGZDFMZTWQ2LK").unwrap();
+        backup.set_website(gh_b, "github.com").unwrap();
+        backup.set_website(forge_b, "old-forge.example").unwrap();
+        backup.set_website(bank_b, "bank.example").unwrap();
+
+        assert_eq!(here.merge(&backup), Merged { added: 1, skipped: 2, updated: 1 });
+        let sites: Vec<_> = here.items().iter().map(|i| i.website.as_str()).collect();
+        assert_eq!(sites, ["github.com", "forge.example", "bank.example"], "this phone's own website wins");
+        assert_eq!(here.items()[0].id, gh);
+        assert_eq!(here.merge(&backup), Merged { added: 0, skipped: 3, updated: 0 });
     }
 }

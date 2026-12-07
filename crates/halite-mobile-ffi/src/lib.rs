@@ -113,6 +113,9 @@ pub struct AccountInfo {
     pub account: String,
     /// What to show as the title: the issuer, or the account when there's none.
     pub title: String,
+    /// Where its codes are used, a bare domain (`github.com`), for AutoFill (DM26); empty
+    /// when not set.
+    pub website: String,
 }
 
 /// An account's current code.
@@ -138,6 +141,8 @@ pub struct MergeResult {
     pub added: u32,
     /// Accounts already in the vault (the same setup key), not added again.
     pub already_here: u32,
+    /// Of those, accounts without a website that took the backup's.
+    pub updated: u32,
 }
 
 /// Whether a backup is due.
@@ -161,6 +166,26 @@ pub enum BackupNeed {
 pub fn new_data_key() -> Result<Vec<u8>, CoreError> {
     let key = DataKey::generate().map_err(|e| CoreError::Storage { message: e.to_string() })?;
     Ok(key.as_bytes().to_vec())
+}
+
+/// The domain a Website field stores for what was typed or pasted (`https://www.GitHub.com/x`
+/// is `github.com`; empty is none), so the form can show it and check it as the person types.
+///
+/// # Errors
+/// [`CoreError::InvalidEdit`] with "Enter a website like github.com.".
+#[uniffi::export]
+pub fn normalise_website(input: String) -> Result<String, CoreError> {
+    halite_mobile::website::normalise(&input).map_err(|e| CoreError::InvalidEdit { message: e.to_string() })
+}
+
+fn info(a: &halite_mobile::Account) -> AccountInfo {
+    AccountInfo {
+        id: a.id,
+        issuer: a.issuer.clone(),
+        account: a.account.clone(),
+        title: a.title().to_owned(),
+        website: a.website.clone(),
+    }
 }
 
 fn utf8(bytes: Vec<u8>) -> Result<Zeroizing<String>, CoreError> {
@@ -306,18 +331,27 @@ impl Vault {
     /// # Errors
     /// [`CoreError::Locked`].
     pub fn accounts(&self, query: String) -> Result<Vec<AccountInfo>, CoreError> {
-        self.with(|v| {
-            Ok(v.accounts()
-                .matching(&query)
-                .into_iter()
-                .map(|a| AccountInfo {
-                    id: a.id,
-                    issuer: a.issuer.clone(),
-                    account: a.account.clone(),
-                    title: a.title().to_owned(),
-                })
-                .collect())
-        })
+        self.with(|v| Ok(v.accounts().matching(&query).into_iter().map(info).collect()))
+    }
+
+    /// The accounts to suggest on a page at `host` (AutoFill, DM26): those whose website is
+    /// that domain or a parent of it (`github.com` for `gist.github.com`). Accounts without
+    /// a website are never suggested.
+    ///
+    /// # Errors
+    /// [`CoreError::Locked`].
+    pub fn accounts_for_host(&self, host: String) -> Result<Vec<AccountInfo>, CoreError> {
+        self.with(|v| Ok(v.accounts().for_host(&host).into_iter().map(info).collect()))
+    }
+
+    /// Sets an account's website from what the person typed or pasted (a URL keeps only its
+    /// domain); empty clears it.
+    ///
+    /// # Errors
+    /// [`CoreError::InvalidEdit`] ("Enter a website like github.com.", or it's gone), or
+    /// saving failed.
+    pub fn set_website(&self, id: u64, website: String) -> Result<(), CoreError> {
+        self.with(|v| v.set_website(id, &website))
     }
 
     /// Every account's code at `unix_time` (seconds).
@@ -410,7 +444,11 @@ impl Vault {
         let merged = self.with(|v| v.merge(accounts))?;
         held.take();
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-        Ok(MergeResult { added: count(merged.added), already_here: count(merged.skipped) })
+        Ok(MergeResult {
+            added: count(merged.added),
+            already_here: count(merged.skipped),
+            updated: count(merged.updated),
+        })
     }
 
     /// Whether a backup is due.
@@ -501,6 +539,39 @@ mod tests {
     }
 
     #[test]
+    fn websites_for_autofill() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(&dir);
+        let key = new_data_key().unwrap();
+        let v = s.create(key.clone(), b"w".to_vec()).unwrap();
+        let id = v.add_link(LINK.as_bytes().to_vec()).unwrap();
+        assert!(v.accounts_for_host("github.com".into()).unwrap().is_empty(), "none until set");
+        assert!(
+            matches!(v.set_website(id, "not a site".into()), Err(CoreError::InvalidEdit { message }) if message == "Enter a website like github.com.")
+        );
+        v.set_website(id, "https://github.com/login".into()).unwrap();
+        assert_eq!(v.accounts(String::new()).unwrap()[0].website, "github.com");
+        assert_eq!(v.accounts_for_host("gist.github.com".into()).unwrap()[0].id, id);
+        assert!(
+            v.accounts_for_host("github.com.evil.example".into()).unwrap().is_empty(),
+            "a look-alike domain gets nothing"
+        );
+        assert_eq!(normalise_website(" WWW.GitHub.com/ ".into()).unwrap(), "github.com");
+        assert_eq!(normalise_website(String::new()).unwrap(), "");
+        assert!(matches!(normalise_website("x".into()), Err(CoreError::InvalidEdit { .. })));
+
+        // Saved: it's there after locking and unlocking, and a backup without it gives it back.
+        let file = v.backup(PASS.as_bytes().to_vec()).unwrap();
+        v.set_website(id, String::new()).unwrap();
+        v.lock();
+        let v = s.open(key).unwrap();
+        assert_eq!(v.accounts(String::new()).unwrap()[0].website, "");
+        let contents = open_backup(file, PASS.as_bytes().to_vec()).unwrap();
+        assert_eq!(v.merge_backup(contents).unwrap(), MergeResult { added: 0, already_here: 1, updated: 1 });
+        assert_eq!(v.accounts(String::new()).unwrap()[0].website, "github.com");
+    }
+
+    #[test]
     fn a_backup_restores_into_a_new_vault() {
         let dir = tempfile::tempdir().unwrap();
         let s = store(&dir);
@@ -541,7 +612,10 @@ mod tests {
         let w = other.create(new_data_key().unwrap(), b"w2".to_vec()).unwrap();
         w.add_link(b"otpauth://totp/GitHub%20Work:me?secret=JBSWY3DPEHPK3PXP".to_vec()).unwrap();
         let contents = open_backup(file, PASS.as_bytes().to_vec()).unwrap();
-        assert_eq!(w.merge_backup(contents.clone()).unwrap(), MergeResult { added: 1, already_here: 1 });
+        assert_eq!(
+            w.merge_backup(contents.clone()).unwrap(),
+            MergeResult { added: 1, already_here: 1, updated: 0 }
+        );
         let titles: Vec<_> = w.accounts(String::new()).unwrap().into_iter().map(|a| a.title).collect();
         assert_eq!(titles, ["GitHub Work", "Forge"]);
         assert!(matches!(w.merge_backup(contents), Err(CoreError::Backup { .. })), "used once");
@@ -563,7 +637,7 @@ mod tests {
         w.lock();
         assert!(matches!(w.merge_backup(contents.clone()), Err(CoreError::Locked { .. })));
         let w = other.open(other_key).unwrap();
-        assert_eq!(w.merge_backup(contents).unwrap(), MergeResult { added: 1, already_here: 0 });
+        assert_eq!(w.merge_backup(contents).unwrap(), MergeResult { added: 1, already_here: 0, updated: 0 });
     }
 
     #[test]

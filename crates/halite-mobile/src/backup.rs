@@ -23,9 +23,9 @@ use crate::vault;
 
 /// The file's first bytes.
 pub const MAGIC: &[u8; 4] = b"HALB";
-/// The format this code writes (2: per-account code settings, as in the vault's format 2).
-/// Format 1 still restores.
-pub const VERSION: u8 = 2;
+/// The format this code writes, the vault's contents format (3: per-account websites;
+/// 2: code settings). Formats 1 and 2 still restore.
+pub const VERSION: u8 = 3;
 /// Shortest passphrase accepted, in characters.
 pub const MIN_PASSPHRASE_CHARS: usize = 12;
 
@@ -242,6 +242,27 @@ mod tests {
     }
 
     #[test]
+    fn format_2_backups_still_restore_and_websites_round_trip() {
+        // A backup made before websites: code settings, no website.
+        let mut plain = 1u32.to_le_bytes().to_vec();
+        for b in [&b"ACME"[..], b"jane", b"12345678901234567890"] {
+            plain.extend_from_slice(&u16::try_from(b.len()).unwrap().to_le_bytes());
+            plain.extend_from_slice(b);
+        }
+        plain.extend_from_slice(&[0, 6, 30]);
+        let file = seal(Zeroizing::new(plain), 2, PASS, Params::MIN_M_COST, 1, 1).unwrap();
+        let a = restore(&file, PASS).unwrap();
+        assert_eq!((a.items()[0].website.as_str(), a.items()[0].code_at(59).digits.as_str()), ("", "287082"));
+
+        let mut b = sample();
+        let id = b.items()[0].id;
+        b.set_website(id, "acme.example").unwrap();
+        let file = quick(&b, PASS).unwrap();
+        assert_eq!(parse_header(&file).unwrap().version, 3);
+        assert_eq!(restore(&file, PASS).unwrap().items()[0].website, "acme.example");
+    }
+
+    #[test]
     fn format_1_backups_still_restore() {
         // A backup made before code settings: issuer, account, secret only.
         let mut plain = 1u32.to_le_bytes().to_vec();
@@ -272,7 +293,7 @@ mod tests {
     #[test]
     fn restores_with_the_right_passphrase_only() {
         let file = quick(&sample(), PASS).unwrap();
-        assert_eq!(&file[..5], b"HALB\x02");
+        assert_eq!((&file[..4], file[4]), (&b"HALB"[..], VERSION));
         let back = restore(&file, PASS).unwrap();
         assert_eq!(back.items().len(), 2);
         assert_eq!(back.items()[1].code_at(1_800_000_000), sample().items()[1].code_at(1_800_000_000));
