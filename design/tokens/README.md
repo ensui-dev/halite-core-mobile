@@ -1,6 +1,6 @@
 # Halite design tokens (step 6 proposal)
 
-> Step 6. Proposed by halite-ux-web, agreed with changes by halite-ux-mobile, **approved by the owner**
+> Step 6. Proposed by the web design, agreed with changes by the mobile design, **approved by the owner**
 > (2026-12-02, D21). This folder is the single source of truth (brief §5.10).
 
 **Source of truth, precisely:** `tokens/` as a whole. People change values in `build/generate.py` (and
