@@ -94,9 +94,7 @@ pub enum ParseError {
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotOtpAuth => {
-                f.write_str("This isn't a two-factor setup code (it should start with otpauth://).")
-            }
+            Self::NotOtpAuth => f.write_str("That isn't a setup link. It starts with otpauth://."),
             Self::Hotp => f.write_str(
                 "Counter-based (HOTP) codes aren't supported; ask the service for a time-based (TOTP) code.",
             ),
@@ -104,20 +102,27 @@ impl fmt::Display for ParseError {
             Self::Unsupported(name, value) => {
                 let number = (1..=3).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit());
                 let upper = value.to_ascii_uppercase();
-                let sha = upper.strip_prefix("SHA").filter(|n| matches!(*n, "224" | "384"));
-                match (*name, number, sha) {
+                let algorithm = match upper.as_str() {
+                    "MD5" => Some("MD5"),
+                    "SHA224" | "SHA-224" => Some("SHA-224"),
+                    "SHA384" | "SHA-384" => Some("SHA-384"),
+                    _ => None,
+                };
+                match (*name, number, algorithm) {
                     ("Digits", true, _) => {
-                        write!(f, "This account uses {value}-digit codes, which Halite Vault can't make yet.")
+                        write!(f, "This account uses {value}-digit codes, which Halite Vault can't make.")
                     }
                     ("Period", true, _) => write!(
                         f,
-                        "This account uses codes that change every {value} seconds, which Halite Vault can't make yet."
+                        "This account uses codes that change every {value} seconds, which Halite Vault can't make."
                     ),
-                    ("Algorithm", _, Some(bits)) => write!(
-                        f,
-                        "This account uses the SHA-{bits} algorithm, which Halite Vault can't make codes with yet."
-                    ),
-                    _ => f.write_str("This account uses code settings Halite Vault can't make yet."),
+                    ("Algorithm", _, Some(algorithm)) => {
+                        write!(
+                            f,
+                            "This account uses the {algorithm} algorithm, which Halite Vault can't make codes with."
+                        )
+                    }
+                    _ => f.write_str("This account uses code settings Halite Vault can't make."),
                 }
             }
             Self::BadSecret => f.write_str("The secret key is missing or invalid."),
@@ -289,19 +294,19 @@ mod tests {
     #[test]
     fn unsupported_settings_are_said_in_plain_words() {
         let say = |q: &str| parse(&format!("otpauth://totp/x?secret={SECRET}&{q}")).unwrap_err().to_string();
-        assert_eq!(say("digits=7"), "This account uses 7-digit codes, which Halite Vault can't make yet.");
+        assert_eq!(say("digits=7"), "This account uses 7-digit codes, which Halite Vault can't make.");
         assert_eq!(
             say("period=15"),
-            "This account uses codes that change every 15 seconds, which Halite Vault can't make yet."
+            "This account uses codes that change every 15 seconds, which Halite Vault can't make."
         );
         assert_eq!(
             say("algorithm=sha384"),
-            "This account uses the SHA-384 algorithm, which Halite Vault can't make codes with yet."
+            "This account uses the SHA-384 algorithm, which Halite Vault can't make codes with."
         );
-        assert_eq!(say("algorithm=MD5"), "This account uses code settings Halite Vault can't make yet.");
         assert_eq!(
-            say("digits=%3Cscript%3E"),
-            "This account uses code settings Halite Vault can't make yet."
+            say("algorithm=MD5"),
+            "This account uses the MD5 algorithm, which Halite Vault can't make codes with."
         );
+        assert_eq!(say("digits=%3Cscript%3E"), "This account uses code settings Halite Vault can't make.");
     }
 }

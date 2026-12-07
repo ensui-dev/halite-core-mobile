@@ -143,12 +143,12 @@
     },
     {
       "error": "not_otpauth",
-      "message": "This isn't a two-factor setup code (it should start with otpauth://).",
+      "message": "That isn't a setup link. It starts with otpauth://.",
       "uri": "https://example.net"
     },
     {
       "error": "not_otpauth",
-      "message": "This isn't a two-factor setup code (it should start with otpauth://).",
+      "message": "That isn't a setup link. It starts with otpauth://.",
       "uri": "otpauth:/"
     },
     {
@@ -163,7 +163,7 @@
     },
     {
       "error": "not_otpauth",
-      "message": "This isn't a two-factor setup code (it should start with otpauth://).",
+      "message": "That isn't a setup link. It starts with otpauth://.",
       "uri": "otpauth://steam/x?secret=JBSWY3DPEHPK3PXP"
     },
     {
@@ -173,27 +173,27 @@
     },
     {
       "error": "unsupported_algorithm",
-      "message": "This account uses code settings Halite Vault can't make yet.",
+      "message": "This account uses the MD5 algorithm, which Halite Vault can't make codes with.",
       "uri": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&algorithm=MD5"
     },
     {
       "error": "unsupported_algorithm",
-      "message": "This account uses the SHA-384 algorithm, which Halite Vault can't make codes with yet.",
+      "message": "This account uses the SHA-384 algorithm, which Halite Vault can't make codes with.",
       "uri": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&algorithm=sha384"
     },
     {
       "error": "unsupported_digits",
-      "message": "This account uses 7-digit codes, which Halite Vault can't make yet.",
+      "message": "This account uses 7-digit codes, which Halite Vault can't make.",
       "uri": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&digits=7"
     },
     {
       "error": "unsupported_digits",
-      "message": "This account uses code settings Halite Vault can't make yet.",
+      "message": "This account uses code settings Halite Vault can't make.",
       "uri": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&digits=%3Cscript%3E"
     },
     {
       "error": "unsupported_period",
-      "message": "This account uses codes that change every 15 seconds, which Halite Vault can't make yet.",
+      "message": "This account uses codes that change every 15 seconds, which Halite Vault can't make.",
       "uri": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&period=15"
     },
     {
@@ -266,7 +266,7 @@
     },
     {
       "error": "not_otpauth",
-      "message": "This isn't a two-factor setup code (it should start with otpauth://).",
+      "message": "That isn't a setup link. It starts with otpauth://.",
       "uri": "﻿otpauth://totp/x?secret=JBSWY3DPEHPK3PXP"
     },
     {
@@ -313,7 +313,7 @@
     },
     {
       "error": "unsupported_digits",
-      "message": "This account uses 7-digit codes, which Halite Vault can't make yet.",
+      "message": "This account uses 7-digit codes, which Halite Vault can't make.",
       "uri": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&digits=7&digits=6"
     },
     {
