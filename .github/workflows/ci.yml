@@ -83,6 +83,18 @@ jobs:
           python3 scripts/gen-ui-tokens.py
           python3 scripts/gen-icons.py
           git diff --exit-code -- android/halite-ui-android/src/main apple/Sources/HaliteUI
+      # Gradle's downloads, kept between runs (as in the Vault app's CI): without them every run
+      # fetched every plugin again, and now and then the Compose compiler plugin failed to
+      # resolve (a transient miss upstream; a re-run passed). A pull request's run reads main's
+      # entries and writes only its own.
+      - name: Gradle caches
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/**/*.gradle.kts', 'android/gradle.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
       - name: Kotlin bindings, the theme, their tests and the AARs
         run: scripts/build-android.sh --release test
       - name: Keep the AAR
