@@ -1,6 +1,6 @@
 # Names in the generated bindings.
 [bindings.kotlin]
-package_name = "dev.ensui.halite.core"
+package_name = "sh.halite.core"
 cdylib_name = "halite_mobile_ffi"
 
 [bindings.swift]

@@ -1,7 +1,7 @@
-// The Gradle plugin dev.ensui.halite.licences: the open-source notices for the Java and
+// The Gradle plugin sh.halite.licences: the open-source notices for the Java and
 // Kotlin libraries an Android app ships, in the same format as the Rust core's (format 1),
 // checked against the suite's licence policy. Our own tool, not a third-party plugin.
-// Published to GitHub Packages as dev.ensui.halite:halite-licences-gradle (and the plugin
+// Published to GitHub Packages as sh.halite:halite-licences-gradle (and the plugin
 // marker), with the AARs.
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -11,7 +11,7 @@ plugins {
     id("maven-publish")
 }
 
-group = "dev.ensui.halite"
+group = "sh.halite"
 version = providers.gradleProperty("coreVersion").getOrElse("0.0.0-dev")
 
 java {
@@ -32,8 +32,8 @@ dependencies {
 gradlePlugin {
     plugins {
         register("haliteLicences") {
-            id = "dev.ensui.halite.licences"
-            implementationClass = "dev.ensui.halite.licences.HaliteLicencesPlugin"
+            id = "sh.halite.licences"
+            implementationClass = "sh.halite.licences.HaliteLicencesPlugin"
             displayName = "Halite licences"
             description = "The open-source notices for the libraries an app ships, checked against a licence policy."
         }
@@ -42,7 +42,7 @@ gradlePlugin {
 
 // The standard licence texts, shared with the Rust tool (licences/texts at the repository root).
 tasks.processResources {
-    from(rootDir.resolve("../licences/texts")) { into("dev/ensui/halite/licences/texts") }
+    from(rootDir.resolve("../licences/texts")) { into("sh/halite/licences/texts") }
 }
 
 tasks.test {

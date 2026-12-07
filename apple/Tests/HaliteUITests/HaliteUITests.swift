@@ -36,7 +36,7 @@ final class IconTests: XCTestCase {
     }
 
     func testTheSameNamesAsAndroid() throws {
-        let kt = try String(contentsOf: repo("android/halite-ui-android/src/main/kotlin/dev/ensui/halite/ui/HaliteIcons.kt"), encoding: .utf8)
+        let kt = try String(contentsOf: repo("android/halite-ui-android/src/main/kotlin/sh/halite/ui/HaliteIcons.kt"), encoding: .utf8)
         for icon in HaliteIcon.all {
             XCTAssertTrue(kt.contains("val \(icon.name): ImageVector"), icon.name)
         }
@@ -66,7 +66,7 @@ final class ThemeTests: XCTestCase {
     }
 
     func testTheAppsAreAndroidsApps() throws {
-        let kt = try String(contentsOf: repo("android/halite-ui-android/src/main/kotlin/dev/ensui/halite/ui/HaliteColorTokens.kt"), encoding: .utf8)
+        let kt = try String(contentsOf: repo("android/halite-ui-android/src/main/kotlin/sh/halite/ui/HaliteColorTokens.kt"), encoding: .utf8)
         let names = HaliteApp.allCases.map { $0.rawValue.uppercased() }.joined(separator: ", ")
         XCTAssertTrue(kt.contains("enum class HaliteApp { \(names) }"))
     }
