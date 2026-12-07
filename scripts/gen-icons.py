@@ -4,7 +4,9 @@
   scripts/gen-icons.py
 
 Reads design/icons/phosphor/<style>/<name>.svg (Phosphor core, MIT; design/icons/phosphor/SOURCE
-names the version) for the icons listed in ICONS, and writes:
+names the version; Fill and Bold files are <name>-fill.svg, <name>-bold.svg) for the icons listed in ICONS. Icons Phosphor
+lacks are drawn here from Phosphor's own parts (COMPOSED) and written to design/icons/halite/ as
+SVGs, so the drawing can be reviewed and reused on iOS. Then it writes:
 
   android/halite-ui-android/src/main/kotlin/dev/ensui/halite/ui/HaliteIcons.kt
       one Compose ImageVector per icon (24 dp, Phosphor's 256 grid), built once on first use;
@@ -19,8 +21,8 @@ this and fails on any difference.
 """
 import hashlib
 import json
+import math
 import os
-import re
 import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -30,30 +32,108 @@ OUT_KT = os.path.join(UI, "kotlin", "dev", "ensui", "halite", "ui", "HaliteIcons
 OUT_JSON = os.path.join(UI, "assets", "halite", "licences-icons.json")
 VERSION = "2.1.1"
 
-# (Phosphor name, style, Kotlin name, mirrored in right-to-left layouts, what it's for)
-# The mapping is ux/mobile mobile/components.md §10.
+HALITE = os.path.join(ROOT, "design", "icons", "halite")
+R, F = ("regular",), ("regular", "fill")
+SUFFIX = {"regular": "", "fill": "Fill", "bold": "Bold"}
+
+# (name, styles, Kotlin name, mirrored in right-to-left layouts, what it's for). A Fill twin is
+# named <Kotlin name>Fill, a Bold one <Kotlin name>Bold. Everyday icons: ux/mobile
+# mobile/components.md §10. Status glyphs: design foundations/icons.md (ux/web 6d454ea), the fixed
+# set: Fill for outcomes, Regular for ongoing or neutral states, except running, which uses
+# circle-half's Fill drawing everywhere (the solid half is the glyph's shape; Regular's hatching
+# turns grey at 16 px). Android notification small icons: Fill, except offline, whose Fill is a
+# solid disc that loses "empty": it uses the ring in Bold.
 ICONS = [
-    ("arrow-left", "regular", "ArrowLeft", True, "Back in a top bar (iOS keeps the system chevron, DM1)."),
-    ("eye", "regular", "Eye", False, "Show a hidden value (\"Show …\")."),
-    ("eye-slash", "regular", "EyeSlash", False, "Hide a shown value (\"Hide …\")."),
-    ("gear-six", "regular", "GearSix", False, "Settings."),
-    ("lock", "regular", "Lock", False, "Locked, and the Lock action."),
-    ("plus", "regular", "Plus", False, "Add."),
+    ("arrow-left", R, "ArrowLeft", True, "Back in a top bar (iOS keeps the system chevron, DM1)."),
+    ("eye", R, "Eye", False, "Show a hidden value (\"Show …\")."),
+    ("eye-slash", R, "EyeSlash", False, "Hide a shown value (\"Hide …\")."),
+    ("gear-six", R, "GearSix", False, "Settings."),
+    ("lock", R, "Lock", False, "Locked, and the Lock action."),
+    ("plus", R, "Plus", False, "Add."),
+    ("check-circle", F, "CheckCircle", False, "Status: succeeded, online (an outcome: Fill in the app)."),
+    ("x-diamond", F, "XDiamond", False, "Status: failed, broken (an outcome: Fill in the app). Drawn here from Phosphor's diamond and x-circle."),
+    ("question", F, "Question", False, "Status: lost (an outcome: Fill in the app)."),
+    ("warning", F, "Warning", False, "Status: warning (an outcome: Fill in the app)."),
+    ("clock", F, "Clock", False, "Status: sent, waiting (ongoing: Regular in the app)."),
+    ("circle-half", F, "CircleHalf", False, "Status: running. Use the Fill drawing everywhere (the half-filled circle); the arc on top is drawn by the app, only when motion is allowed."),
+    ("minus-square", F, "MinusSquare", False, "Status: rejected, busy, nothing ran (neutral: Regular in the app)."),
+    ("circle", ("regular", "fill", "bold"), "Circle", False, "Status: offline (neutral: Regular in the app; Bold, not Fill, for a notification small icon)."),
+    ("info", F, "Info", False, "Status: info (neutral: Regular in the app)."),
 ]
+
+# Drawn here, not in Phosphor. Each is made from Phosphor parts by a function below.
+COMPOSED = {"x-diamond"}
+# Phosphor parts the composed icons are made from: vendored, not shipped as icons.
+PARTS = [("diamond", F), ("x-circle", R)]
+
+
+def svg_path(style, name):
+    base = HALITE if name in COMPOSED else SRC
+    return os.path.join(base, style, name + ("" if style == "regular" else "-" + style) + ".svg")
+
+
+def phosphor_d(style, name):
+    """The single path of a Phosphor SVG."""
+    (d, _), = paths(style, name)
+    return d
+
+
+def x_outline(length, half_width=8.0, c=128.0):
+    """
+    Phosphor's x (as in x-circle) as one closed outline: two arms at 45°, `half_width` either
+    side of their centre lines, round ends, arm tips (cap centres) `length` from the centre.
+    One outline, not two overlapping arms, so a Fill twin can knock it out with even-odd.
+    """
+    def pt(x, y):
+        return f"{x:.2f},{y:.2f}".replace(".00", "")
+    d = []
+    for k in range(4):
+        th = math.radians(45 + 90 * k)
+        dx, dy = math.cos(th), math.sin(th)
+        rx, ry = dy, -dx  # the side facing the previous arm
+        corner = (c + half_width * (dx + rx), c + half_width * (dy + ry))
+        tip = (c + length * dx, c + length * dy)
+        d.append(("M" if k == 0 else "L") + pt(*corner))
+        d.append("L" + pt(tip[0] + half_width * rx, tip[1] + half_width * ry))
+        d.append(f"A{half_width:g},{half_width:g},0,0,1," + pt(tip[0] - half_width * rx, tip[1] - half_width * ry))
+    return "".join(d) + "Z"
+
+
+def compose_x_diamond():
+    """
+    failed/broken (icons.md, option B): Phosphor's diamond with x-circle's own cross inside,
+    unscaled: 16 wide, round ends, cap centres at (96,96)…(160,160), tips 53.3 from the centre,
+    14.6 from the diamond's inner edge. (The same inset as x-circle's shrank the cross to a dot at
+    16 px.) Regular: the diamond outline and the cross. Fill: the filled diamond with the cross
+    knocked out (even-odd).
+    """
+    x = x_outline(32 * math.sqrt(2))
+    out = {
+        "regular": f'<path d="{phosphor_d("regular", "diamond")}{x}"/>',
+        "fill": f'<path fill-rule="evenodd" d="{phosphor_d("fill", "diamond")}{x}"/>',
+    }
+    for style, body in out.items():
+        write(svg_path(style, "x-diamond"),
+              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor">'
+              "<title>x-diamond: drawn for Halite from Phosphor's diamond and x-circle (MIT). "
+              "Generated by scripts/gen-icons.py; don't edit.</title>" + body + "</svg>\n")
 
 
 def paths(style, name):
-    """The path data of one SVG: Phosphor's are a 256 grid of filled paths in currentColor."""
-    root = ET.parse(os.path.join(SRC, style, name + ".svg")).getroot()
+    """
+    (path data, even-odd) for each path of one SVG: Phosphor's are a 256 grid of filled paths
+    in currentColor.
+    """
+    root = ET.parse(svg_path(style, name)).getroot()
     if root.get("viewBox") != "0 0 256 256":
         raise SystemExit(f"{style}/{name}.svg: viewBox {root.get('viewBox')}, not Phosphor's 0 0 256 256")
     out = []
     for el in root.iter():
         tag = el.tag.split("}")[-1]
         if tag == "path":
-            if el.get("fill-rule") or el.get("transform") or el.get("fill") not in (None, "currentColor"):
+            if el.get("fill-rule") not in (None, "evenodd") or el.get("transform") or el.get("fill") not in (None, "currentColor"):
                 raise SystemExit(f"{style}/{name}.svg: a path with attributes this generator doesn't handle")
-            out.append(el.get("d"))
+            out.append((el.get("d"), el.get("fill-rule") == "evenodd"))
         elif tag not in ("svg", "path", "title"):
             raise SystemExit(f"{style}/{name}.svg: a <{tag}> element; only <path> is handled")
     if not out:
@@ -67,6 +147,7 @@ def kotlin():
         "package dev.ensui.halite.ui",
         "",
         "import androidx.compose.ui.graphics.Color",
+        "import androidx.compose.ui.graphics.PathFillType",
         "import androidx.compose.ui.graphics.SolidColor",
         "import androidx.compose.ui.graphics.vector.ImageVector",
         "import androidx.compose.ui.graphics.vector.PathParser",
@@ -78,20 +159,29 @@ def kotlin():
         " */",
         "object HaliteIcons {",
     ]
-    for name, style, kt, mirror, what in ICONS:
-        ds = paths(style, name)
-        lines.append(f"    /** Phosphor {name} ({style}). {what} */")
-        lines.append(f"    val {kt}: ImageVector by lazy {{")
-        lines.append(f'        icon("{kt}", autoMirror = {"true" if mirror else "false"},')
-        for d in ds:
-            lines.append(f'            "{d}",')
-        lines.append("        )")
-        lines.append("    }")
-        lines.append("")
+    for name, styles, kt, mirror, what in ICONS:
+        for style in styles:
+            ds = paths(style, name)
+            prop = kt + SUFFIX[style]
+            origin = "Halite" if name in COMPOSED else "Phosphor"
+            lines.append(f"    /** {origin} {name} ({style}). {what} */")
+            lines.append(f"    val {prop}: ImageVector by lazy {{")
+            lines.append(f'        icon("{prop}", autoMirror = {"true" if mirror else "false"},')
+            for d, even_odd in ds:
+                lines.append(f'            {"evenOdd" if even_odd else "nonZero"}("{d}"),')
+            lines.append("        )")
+            lines.append("    }")
+            lines.append("")
     lines += [
-        "    private fun icon(name: String, autoMirror: Boolean, vararg paths: String): ImageVector {",
+        "    private class P(val d: String, val type: PathFillType)",
+        "",
+        "    private fun nonZero(d: String) = P(d, PathFillType.NonZero)",
+        "",
+        "    private fun evenOdd(d: String) = P(d, PathFillType.EvenOdd)",
+        "",
+        "    private fun icon(name: String, autoMirror: Boolean, vararg paths: P): ImageVector {",
         "        val b = ImageVector.Builder(name, 24.dp, 24.dp, 256f, 256f, autoMirror = autoMirror)",
-        "        for (d in paths) b.addPath(PathParser().parsePathString(d).toNodes(), fill = SolidColor(Color.Black))",
+        "        for (p in paths) b.addPath(PathParser().parsePathString(p.d).toNodes(), pathFillType = p.type, fill = SolidColor(Color.Black))",
         "        return b.build()",
         "    }",
         "}",
@@ -113,7 +203,8 @@ def tidy(s):
 def notices():
     text = tidy(open(os.path.join(SRC, "LICENSE"), encoding="utf-8").read())
     tid = hashlib.sha256(text.encode("utf-8")).hexdigest()[:24]
-    names = ", ".join(sorted({n for n, *_ in ICONS}))
+    names = ", ".join(sorted({n for n, *_ in ICONS} - COMPOSED))
+    drawn = ", ".join(sorted(COMPOSED))
     report = {
         "format": 1,
         "kind": "icons",
@@ -128,7 +219,10 @@ def notices():
                 "source": f"https://www.npmjs.com/package/@phosphor-icons/core/v/{VERSION}",
             }],
             "texts": [tid],
-            "notes": [f"{len(ICONS)} icons, converted to vector drawings: {names}."],
+            "notes": [
+                f"Converted to vector drawings: {names}.",
+                f"Drawn for Halite from Phosphor's own shapes, under the same licence: {drawn}.",
+            ],
         }],
         "texts": {tid: text},
     }
@@ -142,10 +236,12 @@ def write(path, content):
 
 
 if __name__ == "__main__":
-    for d in re.findall(r"\S+", " ".join(f"{s}/{n}" for n, s, *_ in ICONS)):
-        if not os.path.exists(os.path.join(SRC, d + ".svg")):
-            raise SystemExit(f"design/icons/phosphor/{d}.svg is missing: copy it from Phosphor core {VERSION}")
+    for name, styles, *_ in ICONS + [(n, s) for n, s in PARTS]:
+        for style in styles:
+            if name not in COMPOSED and not os.path.exists(svg_path(style, name)):
+                raise SystemExit(f"{os.path.relpath(svg_path(style, name), ROOT)} is missing: copy it from Phosphor core {VERSION}")
+    compose_x_diamond()
     write(OUT_KT, kotlin())
     write(OUT_JSON, notices())
-    print(f"{os.path.relpath(OUT_KT, ROOT)}: {len(ICONS)} icons")
+    print(f"{os.path.relpath(OUT_KT, ROOT)}: {sum(len(s) for _, s, *_ in ICONS)} icons")
     print(f"{os.path.relpath(OUT_JSON, ROOT)}")
