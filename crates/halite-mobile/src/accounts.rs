@@ -161,6 +161,44 @@ impl fmt::Display for EditError {
 impl std::error::Error for EditError {}
 
 impl Accounts {
+    /// Gives these accounts (just read from the file) the ids `old` (this process's previous
+    /// copy) had for the same accounts, so ids the screens hold stay valid after another
+    /// process changed the file (the AutoFill extension and the app). An account is the same
+    /// when issuer, account and setup key are equal, or else when its setup key is unique on
+    /// both sides (it was renamed). New accounts get new ids, never an old one.
+    pub(crate) fn adopt_ids(&mut self, old: &Accounts) {
+        let unique =
+            |list: &Accounts, a: &Account| list.items.iter().filter(|x| *x.secret == *a.secret).count() == 1;
+        let mut taken = Vec::new();
+        let mut ids = Vec::with_capacity(self.items.len());
+        for a in &self.items {
+            let exact = old.items.iter().find(|o| {
+                o.issuer == a.issuer
+                    && o.account == a.account
+                    && *o.secret == *a.secret
+                    && !taken.contains(&o.id)
+            });
+            let renamed = || {
+                old.items.iter().find(|o| {
+                    *o.secret == *a.secret && unique(old, o) && unique(self, a) && !taken.contains(&o.id)
+                })
+            };
+            let id = exact.or_else(renamed).map(|o| o.id);
+            if let Some(id) = id {
+                taken.push(id);
+            }
+            ids.push(id);
+        }
+        let mut next = old.next_id.max(self.next_id);
+        for (a, id) in self.items.iter_mut().zip(ids) {
+            a.id = id.unwrap_or_else(|| {
+                next += 1;
+                next
+            });
+        }
+        self.next_id = next;
+    }
+
     /// The accounts.
     #[must_use]
     pub fn items(&self) -> &[Account] {

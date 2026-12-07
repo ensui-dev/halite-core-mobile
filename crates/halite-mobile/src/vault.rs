@@ -346,16 +346,24 @@ fn open_versioned(
 /// # Errors
 /// [`VaultError::Io`].
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), VaultError> {
+    static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let io = |e: std::io::Error| VaultError::Io(e.to_string());
     let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let name = path.file_name().ok_or_else(|| VaultError::Io("no file name".into()))?;
-    let tmp = dir.join(format!(".{}.tmp", name.to_string_lossy()));
-    {
-        let mut f = fs::File::create(&tmp).map_err(io)?;
-        f.write_all(bytes).map_err(io)?;
-        f.sync_all().map_err(io)?;
+    // A name of its own per write, so two processes saving at once (the app and its AutoFill
+    // extension) never write into the same temporary file.
+    let n = WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dir.join(format!(".{}.{}.{n}.tmp", name.to_string_lossy(), std::process::id()));
+    let written = (|| {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        fs::rename(&tmp, path)
+    })();
+    if let Err(e) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(io(e));
     }
-    fs::rename(&tmp, path).map_err(io)?;
     if let Ok(d) = fs::File::open(dir) {
         let _ = d.sync_all();
     }
@@ -402,6 +410,36 @@ impl Store {
     #[must_use]
     pub fn signin_path(&self) -> std::path::PathBuf {
         self.dir.join("signin.hal")
+    }
+
+    /// Takes the vault's write lock, waiting while another process (the app or its AutoFill
+    /// extension) holds it; released when the returned file is dropped. Held only around a
+    /// read-modify-write, never while waiting for the person.
+    ///
+    /// # Errors
+    /// [`VaultError::Io`].
+    pub fn lock(&self) -> Result<fs::File, VaultError> {
+        let io = |e: std::io::Error| VaultError::Io(e.to_string());
+        create_private_dir(&self.dir)?;
+        let mut options = fs::OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let f = options.open(self.dir.join("vault.lock")).map_err(io)?;
+        f.lock().map_err(io)?;
+        Ok(f)
+    }
+
+    /// The vault file's bytes now, or `None` when there's no vault.
+    ///
+    /// # Errors
+    /// [`VaultError::Io`] when it exists but can't be read.
+    pub fn read_vault_file(&self) -> Result<Option<Vec<u8>>, VaultError> {
+        match fs::read(self.vault_path()) {
+            Ok(b) => Ok(Some(b)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(VaultError::Io(e.to_string())),
+        }
     }
 
     /// Whether a vault has been set up here (both files present).
