@@ -8,7 +8,7 @@
 
 **Source of truth:** halite-common `specs/vault/`. Each implementation keeps a pinned copy and
 runs every case in its tests:
-- halite-mobile-core checks its copy in `crates/halite-mobile/src/vectors.rs` (`cargo test -p
+- halite-core-mobile checks its copy in `crates/halite-mobile/src/vectors.rs` (`cargo test -p
   halite-mobile vectors`); a mismatch fails its CI;
 - the web Vault runs the same files in its own test suite.
 
