@@ -1,9 +1,10 @@
 //! Reading a setup QR code from a camera frame (rqrr, pure Rust).
 //!
 //! The camera hands over its frames' brightness plane (the Y of YUV): one byte per pixel,
-//! rows `row_stride` bytes apart. [`find_otpauth`] looks for QR codes in it and returns the
-//! first `otpauth://` link, which [`crate::otpauth::parse`] then checks like a pasted one.
-//! Anything else (a web link, a Wi-Fi code) is ignored, so the scanner keeps looking.
+//! rows `row_stride` bytes apart. [`scan`] looks for QR codes in it: the first `otpauth://`
+//! link, which [`crate::otpauth::parse`] then checks like a pasted one, or whether there was a
+//! QR code that isn't one (a web link, a Wi-Fi code), so the scanner can keep looking and,
+//! after a while on one, say "That QR code isn't a two-factor setup code." (vault.md §4).
 
 use zeroize::Zeroizing;
 
@@ -35,30 +36,64 @@ impl Frame<'_> {
     }
 }
 
-/// The first `otpauth://` link in the frame's QR codes, if any. The link holds the secret,
-/// so it's wiped from memory when dropped.
+/// What a frame holds.
+#[derive(PartialEq, Eq)]
+pub enum Scan {
+    /// No QR code that could be read.
+    Nothing,
+    /// One or more QR codes, none of them a setup code.
+    OtherCode,
+    /// A setup code's `otpauth://` link. It holds the secret, so it's wiped when dropped.
+    Setup(Zeroizing<String>),
+}
+
+impl std::fmt::Debug for Scan {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Nothing => "Nothing",
+            Self::OtherCode => "OtherCode",
+            Self::Setup(_) => "Setup(<redacted>)",
+        })
+    }
+}
+
+/// The first `otpauth://` link in the frame's QR codes, if any (see [`scan`]).
+#[must_use]
+pub fn find_otpauth(frame: &Frame<'_>) -> Option<Zeroizing<String>> {
+    match scan(frame) {
+        Scan::Setup(link) => Some(link),
+        Scan::Nothing | Scan::OtherCode => None,
+    }
+}
+
+/// What the frame's QR codes hold: a setup code's link (the first, if several), another
+/// kind of QR code, or nothing readable.
 ///
 /// The camera sees whatever is put in front of it, and rqrr can panic on some frames (its
 /// perspective maths asserts, found by fuzzing): a frame that breaks the decoder is a frame
 /// with no code, never a crash. This needs the unwinding panics of the release profile.
 #[must_use]
-pub fn find_otpauth(frame: &Frame<'_>) -> Option<Zeroizing<String>> {
+pub fn scan(frame: &Frame<'_>) -> Scan {
     if !frame.is_valid() {
-        return None;
+        return Scan::Nothing;
     }
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode(frame))).ok().flatten()
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode(frame))).unwrap_or(Scan::Nothing)
 }
 
-fn decode(frame: &Frame<'_>) -> Option<Zeroizing<String>> {
+fn decode(frame: &Frame<'_>) -> Scan {
     let mut image = rqrr::PreparedImage::prepare_from_greyscale(frame.width, frame.height, |x, y| {
         frame.luma[y * frame.row_stride + x]
     });
-    image.detect_grids().into_iter().find_map(|grid| {
-        let (_, text) = grid.decode().ok()?;
+    let mut found = Scan::Nothing;
+    for grid in image.detect_grids() {
+        let Ok((_, text)) = grid.decode() else { continue };
         let text = Zeroizing::new(text);
-        let scheme = text.get(..10)?;
-        scheme.eq_ignore_ascii_case("otpauth://").then_some(text)
-    })
+        if text.get(..10).is_some_and(|s| s.eq_ignore_ascii_case("otpauth://")) {
+            return Scan::Setup(text);
+        }
+        found = Scan::OtherCode;
+    }
+    found
 }
 
 #[cfg(test)]
@@ -111,13 +146,26 @@ mod tests {
     }
 
     #[test]
-    fn other_codes_are_ignored() {
+    fn other_codes_are_ignored_but_noticed() {
         for text in
-            ["https://example.net/otpauth://totp/x", "WIFI:S:home;T:WPA;P:secret;;", "otpauth:/missing"]
+            ["https://example.net/otpauth://totp/x", "WIFI:S:home;T:WPA;P:secret;;", "otpauth:/missing", "x"]
         {
             let luma = draw(text, 4, 0, 0, 400, 400);
             assert!(find_otpauth(&frame(&luma, 400, 400, 400)).is_none(), "{text}");
+            assert_eq!(scan(&frame(&luma, 400, 400, 400)), Scan::OtherCode, "{text}");
         }
+    }
+
+    #[test]
+    fn a_setup_code_wins_over_another_code_beside_it() {
+        // A web link's code on the left, the setup code on the right, in one frame.
+        let mut luma = draw("https://example.net", 3, 0, 0, 300, 640);
+        let right = draw(LINK, 3, 320, 0, 300, 640);
+        for (a, b) in luma.iter_mut().zip(&right) {
+            *a = (*a).min(*b);
+        }
+        assert_eq!(scan(&frame(&luma, 640, 300, 640)), Scan::Setup(Zeroizing::new(LINK.to_owned())));
+        assert_eq!(format!("{:?}", scan(&frame(&luma, 640, 300, 640))), "Setup(<redacted>)");
     }
 
     #[test]
@@ -131,6 +179,7 @@ mod tests {
     fn blank_and_mismatched_frames_find_nothing() {
         let white = vec![255u8; 200 * 200];
         assert!(find_otpauth(&frame(&white, 200, 200, 200)).is_none());
+        assert_eq!(scan(&frame(&white, 200, 200, 200)), Scan::Nothing, "no code, not another code");
         // Sizes that don't fit the buffer, or are out of range, are refused, not read past.
         assert!(find_otpauth(&frame(&white, 200, 201, 200)).is_none());
         assert!(find_otpauth(&frame(&white, 201, 200, 200)).is_none(), "stride below width");

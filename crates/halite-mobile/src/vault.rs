@@ -499,8 +499,13 @@ fn create_private_dir(dir: &Path) -> Result<(), VaultError> {
     let io = |e: std::io::Error| VaultError::Io(e.to_string());
     #[cfg(unix)]
     {
-        use std::os::unix::fs::DirBuilderExt as _;
-        if !dir.is_dir() {
+        use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+        if dir.is_dir() {
+            // Made by someone else first (an app preparing the folder): owner-only all the same.
+            if fs::metadata(dir).map_err(io)?.permissions().mode() & 0o777 != 0o700 {
+                fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(io)?;
+            }
+        } else {
             fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).map_err(io)?;
         }
     }
@@ -700,6 +705,19 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"second");
         let names: Vec<_> = fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(names.len(), 1, "no temporary file left: {names:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_folder_is_owner_only_even_if_made_by_someone_else() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("made-by-the-app");
+        fs::create_dir(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        let key = DataKey::generate().unwrap();
+        Store::new(&path).save(Some(b"k"), &seal(&key, &sample()).unwrap()).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o700);
     }
 
     #[test]
