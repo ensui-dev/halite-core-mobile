@@ -75,3 +75,7 @@ cargo run -p halite-licences -- --root halite-mobile-ffi \
 
 Android builds need the SDK and NDK r30 (`ANDROID_HOME`, default `~/Android/Sdk`), a JDK,
 `rustup target add aarch64-linux-android x86_64-linux-android` and `cargo install cargo-ndk`.
+
+## AI usage
+
+Halite is built with AI assistance, and every change is reviewed by a person before it is merged. See [AI_USAGE.md](AI_USAGE.md).
