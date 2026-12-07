@@ -60,6 +60,41 @@ final class ThemeTests: XCTestCase {
         }
     }
 
+    /// WCAG 2 contrast of two opaque colours (Color.Resolved's components are linear sRGB).
+    private func contrast(_ a: Color, _ b: Color) -> Double {
+        func lum(_ c: Color) -> Double {
+            let r = c.resolve(in: EnvironmentValues())
+            return 0.2126 * Double(r.linearRed) + 0.7152 * Double(r.linearGreen) + 0.0722 * Double(r.linearBlue)
+        }
+        let (x, y) = (lum(a), lum(b))
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+
+    func testEveryButtonIsReadableInEveryAppAndTheme() {
+        for app in HaliteApp.allCases {
+            for mode in HaliteMode.allCases {
+                let colors = HaliteColors.of(app, mode)
+                for kind in HaliteButtonStyle.Kind.allCases {
+                    for pressed in [false, true] {
+                        let look = HaliteButtonStyle.look(kind, colors, pressed: pressed, enabled: true)
+                        let behind = look.fill ?? colors.surfacePage
+                        XCTAssertGreaterThanOrEqual(contrast(look.label, behind), 4.5, "\(app) \(mode) \(kind) pressed \(pressed)")
+                    }
+                }
+            }
+        }
+        // The bug this replaces: white on Vault's dark fill.
+        XCTAssertLessThan(contrast(.white, HaliteColors.of(.vault, .dark).actionPrimary), 2)
+    }
+
+    func testDisabledButtonsUseTheMutedPair() {
+        let colors = HaliteColors.of(.vault, .dark)
+        for kind in HaliteButtonStyle.Kind.allCases {
+            XCTAssertEqual(HaliteButtonStyle.look(kind, colors, pressed: false, enabled: false).label, colors.textMuted)
+        }
+        XCTAssertEqual(HaliteButtonStyle.look(.primary, colors, pressed: true, enabled: false).fill, colors.borderSubtle)
+    }
+
     func testTheModeFollowsDarkAndContrast() {
         XCTAssertEqual(HaliteMode(dark: false, highContrast: false), .light)
         XCTAssertEqual(HaliteMode(dark: true, highContrast: true), .darkHC)
