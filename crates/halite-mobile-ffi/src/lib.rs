@@ -140,6 +140,21 @@ pub struct MergeResult {
     pub already_here: u32,
 }
 
+/// What a scanned camera frame held ([`Vault::scan_frame`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ScanResult {
+    /// No QR code that could be read: keep scanning.
+    Nothing,
+    /// A QR code that isn't a two-factor setup code: keep scanning, and after a few seconds
+    /// on it say so.
+    NotASetupCode,
+    /// A setup code, added as this account.
+    Added {
+        /// The new account's id.
+        id: u64,
+    },
+}
+
 /// Whether a backup is due.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum BackupNeed {
@@ -381,6 +396,35 @@ impl Vault {
         }
     }
 
+    /// A camera frame from the scanner (vault.md §4): adds the setup code it shows, or says
+    /// there's another kind of QR code (after a few seconds on one, the scanner says "That QR
+    /// code isn't a two-factor setup code."), or nothing readable. Same frame format as
+    /// [`Vault::add_from_frame`].
+    ///
+    /// # Errors
+    /// The setup code's link is refused ([`CoreError::InvalidLink`], e.g. already added), or
+    /// saving failed.
+    pub fn scan_frame(
+        &self,
+        luma: Vec<u8>,
+        width: u32,
+        height: u32,
+        row_stride: u32,
+    ) -> Result<ScanResult, CoreError> {
+        let luma = Zeroizing::new(luma);
+        let frame = Frame {
+            width: width as usize,
+            height: height as usize,
+            row_stride: row_stride as usize,
+            luma: &luma,
+        };
+        match qr::scan(&frame) {
+            qr::Scan::Setup(link) => self.with(|v| v.add_uri(&link)).map(|id| ScanResult::Added { id }),
+            qr::Scan::OtherCode => Ok(ScanResult::NotASetupCode),
+            qr::Scan::Nothing => Ok(ScanResult::Nothing),
+        }
+    }
+
     /// Renames an account.
     ///
     /// # Errors
@@ -564,6 +608,44 @@ mod tests {
         assert!(matches!(w.merge_backup(contents.clone()), Err(CoreError::Locked { .. })));
         let w = other.open(other_key).unwrap();
         assert_eq!(w.merge_backup(contents).unwrap(), MergeResult { added: 1, already_here: 0 });
+    }
+
+    /// `text` as a QR code, black on white, 4 pixels per module, with a quiet zone; and its side.
+    fn qr_frame(text: &str) -> (Vec<u8>, u32) {
+        let code = qrcode::QrCode::new(text.as_bytes()).unwrap();
+        let (modules, colors) = (code.width(), code.to_colors());
+        let scale = 4;
+        let size = (modules + 8) * scale;
+        let mut luma = vec![255u8; size * size];
+        for (i, c) in colors.iter().enumerate() {
+            if *c == qrcode::Color::Dark {
+                let (mx, my) = (i % modules + 4, i / modules + 4);
+                for dy in 0..scale {
+                    let row = (my * scale + dy) * size;
+                    luma[row + mx * scale..row + mx * scale + scale].fill(0);
+                }
+            }
+        }
+        (luma, u32::try_from(size).unwrap())
+    }
+
+    #[test]
+    fn scanning_tells_a_setup_code_from_other_codes_and_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = store(&dir).create(new_data_key().unwrap(), b"w".to_vec()).unwrap();
+        assert_eq!(v.scan_frame(vec![255; 100], 10, 10, 10).unwrap(), ScanResult::Nothing);
+        let (web, px) = qr_frame("https://example.net");
+        assert_eq!(v.scan_frame(web, px, px, px).unwrap(), ScanResult::NotASetupCode);
+        assert!(v.accounts(String::new()).unwrap().is_empty(), "nothing added for another code");
+        let (setup, px) = qr_frame(LINK);
+        let ScanResult::Added { id } = v.scan_frame(setup.clone(), px, px, px).unwrap() else {
+            panic!("not added")
+        };
+        assert_eq!(v.accounts(String::new()).unwrap()[0].id, id);
+        assert!(
+            matches!(v.scan_frame(setup, px, px, px), Err(CoreError::InvalidLink { .. })),
+            "already added"
+        );
     }
 
     #[test]
