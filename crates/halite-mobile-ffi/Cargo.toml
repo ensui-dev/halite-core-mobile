@@ -21,11 +21,13 @@ path = "src/bin/uniffi-bindgen.rs"
 required-features = ["bindgen"]
 
 [features]
-bindgen = ["uniffi/cli"]
+bindgen = ["uniffi/cli", "uniffi/cargo-metadata"]
 
 [dependencies]
 halite-mobile = { path = "../halite-mobile" }
-uniffi = "0.33.0"
+# Without uniffi's default `cargo-metadata`: only the bindings generator (`bindgen`) reads
+# Cargo metadata, so the shipped library doesn't list cargo_metadata and its crates.
+uniffi = { version = "0.33.0", default-features = false, features = ["macro-scaffolding"] }
 thiserror = "2"
 zeroize.workspace = true
 
