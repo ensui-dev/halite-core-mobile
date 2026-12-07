@@ -281,6 +281,18 @@ impl Accounts {
         merged
     }
 
+    /// The ids of the accounts here that `other` (a backup) doesn't have, in list order: the
+    /// "Check backup file" answer (DM29, vault.md §7a). Compared by setup key, as when merging
+    /// (DM13): a renamed account still counts as in the backup.
+    #[must_use]
+    pub fn missing_from(&self, other: &Accounts) -> Vec<u64> {
+        self.items
+            .iter()
+            .filter(|a| !other.items.iter().any(|b| *b.secret == *a.secret))
+            .map(|a| a.id)
+            .collect()
+    }
+
     /// Removes an account; whether it was there.
     pub fn remove(&mut self, id: u64) -> bool {
         let before = self.items.len();
