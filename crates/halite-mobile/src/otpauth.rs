@@ -243,11 +243,11 @@ mod tests {
         assert_eq!((b.issuer.as_str(), b.account.as_str()), ("", "jane"));
         let c = parse(&format!("otpauth://totp/Old:jane?secret={SECRET}&issuer=New")).unwrap();
         assert_eq!(c.issuer, "New", "the issuer parameter wins");
-        let made = totp::otpauth_uri("Halite ID", "mario-f", &c.secret);
+        let made = totp::otpauth_uri("Halite ID", "lee-m", &c.secret);
         let d = parse(&made).unwrap();
         assert_eq!(
             (d.issuer.as_str(), d.account.as_str(), d.secret.clone()),
-            ("Halite ID", "mario-f", c.secret.clone()),
+            ("Halite ID", "lee-m", c.secret.clone()),
             "halite-auth's own URIs round-trip"
         );
         assert!(!format!("{d:?}").contains(SECRET) && format!("{d:?}").contains("redacted"));
