@@ -65,7 +65,11 @@ def main():
     if len(sys.argv) != 3:
         raise SystemExit(__doc__)
     app, res = sys.argv[1], sys.argv[2]
-    source = open(os.path.join(SRC, "SOURCE")).read().strip()
+    # SOURCE: one line per set of marks, "<app>-*: <commit>"; "others: <commit>" for the rest.
+    lines = [l.strip() for l in open(os.path.join(SRC, "SOURCE")) if l.strip()]
+    mine = [l.split(":", 1)[1].strip() for l in lines if l.startswith(f"{app}-*:")]
+    rest = [l.split(":", 1)[1].strip() for l in lines if l.startswith("others:")]
+    source = (mine or rest or lines)[0]
     svg = lambda kind: os.path.join(SRC, "svg", f"{app}-{kind}.svg")
     head = lambda kind: HEADER.format(src=f"design/marks/svg/{app}-{kind}.svg", source=source)
 
