@@ -119,7 +119,8 @@ impl fmt::Display for VaultError {
             }
             Self::Malformed => f.write_str("The vault's contents are damaged."),
             Self::Random => f.write_str("The system's random number generator failed."),
-            Self::Io(e) => write!(f, "Couldn't read or write the vault: {e}"),
+            // The system's text stays in the variant, for a local log; never on screen.
+            Self::Io(_) => f.write_str("Couldn't read or write the vault."),
         }
     }
 }
