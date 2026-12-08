@@ -70,7 +70,16 @@ pub enum CoreError {
         /// What to show.
         message: String,
     },
-    /// Reading or writing the files failed, or something else.
+    /// Reading or writing the vault's files failed. The apps show their own sentence for this
+    /// (vault.md); `detail` is the system's text, for the local debug log only, never the screen.
+    #[error("{message}")]
+    Io {
+        /// The core's fallback sentence, with no system text.
+        message: String,
+        /// The system's error, for the local debug log only.
+        detail: String,
+    },
+    /// Something else in the vault failed (contents damaged, a newer format, the random source).
     #[error("{message}")]
     Storage {
         /// What to show.
@@ -92,6 +101,7 @@ impl From<SessionError> for CoreError {
                 Self::WrongPassphrase { message }
             }
             SessionError::Backup(_) => Self::Backup { message },
+            SessionError::Vault(VaultError::Io(detail)) => Self::Io { message, detail },
             SessionError::Vault(_) => Self::Storage { message },
         }
     }
@@ -604,6 +614,20 @@ mod tests {
 
     fn store(dir: &tempfile::TempDir) -> Arc<VaultStore> {
         VaultStore::new(dir.path().join("vault").to_string_lossy().into_owned())
+    }
+
+    #[test]
+    fn a_storage_failure_keeps_the_system_text_off_the_screen() {
+        let os = "Permission denied (os error 13)".to_owned();
+        let e = CoreError::from(SessionError::Vault(VaultError::Io(os.clone())));
+        let CoreError::Io { message, detail } = e else { panic!("an Io failure is its own kind: {e:?}") };
+        assert_eq!(message, "Couldn't read or write the vault.");
+        assert!(!message.contains("os error"), "the system's text never reaches the message");
+        assert_eq!(detail, os, "the system's text stays for the local log");
+        assert!(matches!(
+            CoreError::from(SessionError::Vault(VaultError::Malformed)),
+            CoreError::Storage { .. }
+        ));
     }
 
     #[test]
