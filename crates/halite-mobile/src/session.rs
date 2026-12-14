@@ -277,7 +277,7 @@ mod tests {
     use super::*;
 
     const URI: &str = "otpauth://totp/ACME:jane?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
-    const OTHER: &str = "otpauth://totp/Forge:ops?secret=KRSXG5CTMVRXEZLU";
+    const OTHER: &str = "otpauth://totp/Fernmail:ops?secret=KRSXG5CTMVRXEZLU";
     const PASS: &str = "correct horse battery staple";
 
     fn key_copy(k: &DataKey) -> DataKey {
@@ -315,23 +315,23 @@ mod tests {
     #[test]
     fn ids_stay_valid_after_the_other_process_changes_the_list() {
         let (_dir, _store, mut app, mut ext) = two_copies();
-        let (acme, forge) = (app.accounts().items()[0].id, app.accounts().items()[1].id);
+        let (acme, fernmail) = (app.accounts().items()[0].id, app.accounts().items()[1].id);
         app.remove(acme).unwrap();
-        // The extension still shows both; Forge's id must still mean Forge.
-        ext.set_website(forge, "forge.example").unwrap();
-        assert_eq!(websites(&ext), [("Forge".into(), "forge.example".into())]);
+        // The extension still shows both; Fernmail's id must still mean Fernmail.
+        ext.set_website(fernmail, "fernmail.example").unwrap();
+        assert_eq!(websites(&ext), [("Fernmail".into(), "fernmail.example".into())]);
         assert!(matches!(ext.set_website(acme, "acme.example"), Err(SessionError::Edit(EditError::Gone))));
 
         // A rename elsewhere keeps the id; an account added elsewhere gets a new one.
-        ext.edit(forge, "Forge Ops", "ops").unwrap();
+        ext.edit(fernmail, "Fernmail Ops", "ops").unwrap();
         let added = ext.add_uri(URI).unwrap();
         assert_ne!(added, acme, "a removed account's id is never reused");
         assert!(app.reload_if_changed().unwrap());
         let ids: Vec<u64> = app.accounts().items().iter().map(|a| a.id).collect();
         assert_eq!(ids.len(), 2);
-        assert_eq!(app.accounts().items()[0].id, forge, "renamed elsewhere, same id");
-        assert_eq!(app.accounts().items()[0].issuer, "Forge Ops");
-        assert!(!ids[1..].contains(&forge) && !ids.contains(&acme));
+        assert_eq!(app.accounts().items()[0].id, fernmail, "renamed elsewhere, same id");
+        assert_eq!(app.accounts().items()[0].issuer, "Fernmail Ops");
+        assert!(!ids[1..].contains(&fernmail) && !ids.contains(&acme));
         assert!(!app.reload_if_changed().unwrap(), "nothing new");
     }
 

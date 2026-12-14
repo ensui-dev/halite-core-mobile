@@ -490,12 +490,12 @@ mod tests {
         let mut backup = Accounts::default();
         // The same key under another name: still a duplicate.
         backup.add_uri("otpauth://totp/GitHub%20Work:me?secret=JBSWY3DPEHPK3PXP").unwrap();
-        backup.add_uri("otpauth://totp/Forge:ops?secret=KRSXG5CTMVRXEZLU").unwrap();
+        backup.add_uri("otpauth://totp/Fernmail:ops?secret=KRSXG5CTMVRXEZLU").unwrap();
         backup.add_uri("otpauth://totp/Bank:me?secret=MFRGGZDFMZTWQ2LK").unwrap();
 
         assert_eq!(here.merge(&backup), Merged { added: 2, skipped: 1 });
         let titles: Vec<_> = here.items().iter().map(Account::title).collect();
-        assert_eq!(titles, ["GitHub", "Forge", "Bank"], "the renamed duplicate keeps this phone's name");
+        assert_eq!(titles, ["GitHub", "Fernmail", "Bank"], "the renamed duplicate keeps this phone's name");
         let ids: Vec<_> = here.items().iter().map(|a| a.id).collect();
         assert_eq!(ids, [1, 2, 3], "new ids, no clash with the backup's");
         assert_eq!(here.merge(&backup), Merged { added: 0, skipped: 3 }, "merging twice adds nothing");
@@ -525,19 +525,19 @@ mod tests {
     fn merging_skips_accounts_already_here_whole_websites_included() {
         let mut here = Accounts::default();
         let gh = here.add_uri("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP").unwrap();
-        let forge = here.add_uri("otpauth://totp/Forge:ops?secret=KRSXG5CTMVRXEZLU").unwrap();
-        here.set_website(forge, "forge.example").unwrap();
+        let fernmail = here.add_uri("otpauth://totp/Fernmail:ops?secret=KRSXG5CTMVRXEZLU").unwrap();
+        here.set_website(fernmail, "fernmail.example").unwrap();
         let mut backup = Accounts::default();
         let gh_b = backup.add_uri("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP").unwrap();
-        let forge_b = backup.add_uri("otpauth://totp/Forge:ops?secret=KRSXG5CTMVRXEZLU").unwrap();
+        let fernmail_b = backup.add_uri("otpauth://totp/Fernmail:ops?secret=KRSXG5CTMVRXEZLU").unwrap();
         let bank_b = backup.add_uri("otpauth://totp/Bank:me?secret=MFRGGZDFMZTWQ2LK").unwrap();
         backup.set_website(gh_b, "github.com").unwrap();
-        backup.set_website(forge_b, "old-forge.example").unwrap();
+        backup.set_website(fernmail_b, "old-fernmail.example").unwrap();
         backup.set_website(bank_b, "bank.example").unwrap();
 
         assert_eq!(here.merge(&backup), Merged { added: 1, skipped: 2 });
         let sites: Vec<_> = here.items().iter().map(|i| i.website.as_str()).collect();
-        assert_eq!(sites, ["", "forge.example", "bank.example"], "DM13: already here means skipped whole");
+        assert_eq!(sites, ["", "fernmail.example", "bank.example"], "DM13: already here means skipped whole");
         assert_eq!(here.items()[0].id, gh);
         assert_eq!(here.merge(&backup), Merged { added: 0, skipped: 3 });
     }

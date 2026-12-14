@@ -741,7 +741,7 @@ mod tests {
         let s = store(&dir);
         let v = s.create(new_data_key().unwrap(), b"w".to_vec()).unwrap();
         v.add_link(LINK.as_bytes().to_vec()).unwrap();
-        v.add_link(b"otpauth://totp/Forge:ops?secret=KRSXG5CTMVRXEZLU".to_vec()).unwrap();
+        v.add_link(b"otpauth://totp/Fernmail:ops?secret=KRSXG5CTMVRXEZLU".to_vec()).unwrap();
         let file = v.backup(PASS.as_bytes().to_vec()).unwrap();
         v.backup_done().unwrap();
 
@@ -752,7 +752,7 @@ mod tests {
         let contents = open_backup(file, PASS.as_bytes().to_vec()).unwrap();
         assert_eq!(w.merge_backup(contents.clone()).unwrap(), MergeResult { added: 1, already_here: 1 });
         let titles: Vec<_> = w.accounts(String::new()).unwrap().into_iter().map(|a| a.title).collect();
-        assert_eq!(titles, ["GitHub Work", "Forge"]);
+        assert_eq!(titles, ["GitHub Work", "Fernmail"]);
         assert!(matches!(w.merge_backup(contents), Err(CoreError::Backup { .. })), "used once");
     }
 
@@ -765,12 +765,12 @@ mod tests {
         // After the backup: GitHub renamed (the same setup key, so still in it), and two new.
         let github = v.accounts(String::new()).unwrap()[0].id;
         v.edit(github, "GitHub Work".into(), "me".into()).unwrap();
-        let forge = v.add_link(b"otpauth://totp/Forge:ops?secret=KRSXG5CTMVRXEZLU".to_vec()).unwrap();
+        let fernmail = v.add_link(b"otpauth://totp/Fernmail:ops?secret=KRSXG5CTMVRXEZLU".to_vec()).unwrap();
         let cloud = v.add_link(b"otpauth://totp/Cloud:me?secret=MFRGGZDFMZTWQ2LK".to_vec()).unwrap();
         let contents = open_backup(file, PASS.as_bytes().to_vec()).unwrap();
 
         let check = v.check_backup(contents.clone()).unwrap();
-        assert_eq!(check, BackupCheck { in_backup: 1, on_phone: 3, missing: vec![forge, cloud] });
+        assert_eq!(check, BackupCheck { in_backup: 1, on_phone: 3, missing: vec![fernmail, cloud] });
         assert_eq!(v.accounts(String::new()).unwrap().len(), 3, "nothing changed");
         assert_eq!(v.check_backup(contents.clone()).unwrap(), check, "and it can be checked again");
 
